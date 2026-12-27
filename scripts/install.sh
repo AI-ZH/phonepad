@@ -2,14 +2,15 @@
 # PhonePad 一键安装脚本（树莓派 / Linux 桌面）
 #
 # 用法：
+#   curl -fsSL https://cdn.jsdelivr.net/gh/AI-ZH/phonepad@v1.2.0/scripts/install.sh | bash
+# 或 GitHub 源：
 #   curl -fsSL https://raw.githubusercontent.com/AI-ZH/phonepad/main/scripts/install.sh | bash
-# 国内加速：
-#   curl -fsSL https://cdn.jsdelivr.net/gh/AI-ZH/phonepad@main/scripts/install.sh | bash
 #
 # 可选环境变量：
 #   PHONEPAD_HOME     安装目录（默认 ~/.local/share/phonepad）
 #   PHONEPAD_REF      源码分支或标签（默认 main）
 #   PHONEPAD_REPO     源码仓库（默认 AI-ZH/phonepad）
+#   PHONEPAD_CDN      优先使用的 CDN 前缀（默认 https://cdn.jsdelivr.net/gh/<repo>@<ref>）
 #   PHONEPAD_BIN_DIR  命令安装目录（默认 ~/.local/bin）
 #
 # 说明：只安装到当前用户目录，不污染系统 Python；需要图形桌面（X11）才能控制鼠标。
@@ -25,8 +26,11 @@ APP_DIR="$PREFIX/app"
 VENV_DIR="$PREFIX/venv"
 REPO="${PHONEPAD_REPO:-AI-ZH/phonepad}"
 REF="${PHONEPAD_REF:-main}"
+CDN="${PHONEPAD_CDN:-https://cdn.jsdelivr.net/gh/$REPO@$REF}"
 BIN_DIR="${PHONEPAD_BIN_DIR:-$HOME/.local/bin}"
 BIN="$BIN_DIR/phonepad"
+ARCH="$(uname -m)"
+FILES=(phonepad.py gestures.py backends.py requirements.txt static/index.html)
 
 # ---------- 需要 root 权限时用 sudo ----------
 run_root() {
@@ -41,9 +45,14 @@ run_root() {
 
 apt_install() {
   command -v apt-get >/dev/null 2>&1 || return 1
-  say "安装系统依赖：$*（可能需要输入 sudo 密码）"
+  say "补装系统依赖：$*（可能需要输入 sudo 密码）"
   run_root apt-get update -qq || true
   run_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@"
+}
+
+# 带短超时的下载：网络不通时最多等十几秒就换下一个源，不会像 git clone 那样卡住
+fetch_file() {
+  curl -fsSL --connect-timeout 6 --max-time 40 --retry 1 --retry-delay 1 "$1" -o "$2"
 }
 
 # ---------- 1. 确保有 Python 3.9+ ----------
@@ -56,6 +65,7 @@ fi
 if ! "$PY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)'; then
   die "需要 Python 3.9 或更高版本，当前是：$("$PY" --version 2>&1)"
 fi
+say "Python：$("$PY" --version 2>&1)（$ARCH）"
 
 # ---------- 2. 准备虚拟环境（缺 python3-venv 时自动补装） ----------
 if [ ! -x "$VENV_DIR/bin/python" ]; then
@@ -66,47 +76,57 @@ if [ ! -x "$VENV_DIR/bin/python" ]; then
   fi
 fi
 
-# ---------- 3. 下载源码 ----------
-say "下载源码（$REPO @ $REF）..."
+# ---------- 3. 下载源码（CDN 逐文件 → GitHub 压缩包，均带超时） ----------
+mkdir -p "$PREFIX"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-mkdir -p "$PREFIX"
 
-if command -v git >/dev/null 2>&1; then
-  git clone --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$TMP/src" >/dev/null 2>&1 || true
-fi
-if [ ! -f "$TMP/src/phonepad.py" ]; then
-  rm -rf "$TMP/src"
-  say "git 不可用或拉取失败，改为下载源码包..."
-  URLS=(
-    "https://github.com/$REPO/archive/refs/heads/$REF.tar.gz"
-    "https://github.com/$REPO/archive/refs/tags/$REF.tar.gz"
-    "https://codeload.github.com/$REPO/tar.gz/refs/heads/$REF"
-  )
-  OK=0
-  for u in "${URLS[@]}"; do
-    if curl -fsSL --connect-timeout 15 --max-time 180 "$u" -o "$TMP/src.tar.gz" 2>/dev/null; then
-      mkdir -p "$TMP/src"
-      if tar -xzf "$TMP/src.tar.gz" -C "$TMP/src" --strip-components=1 2>/dev/null && [ -f "$TMP/src/phonepad.py" ]; then
-        OK=1
-        break
-      fi
-      rm -rf "$TMP/src"
-    fi
-  done
-  [ "$OK" = "1" ] || die "源码下载失败，请检查网络后重试（或先 git clone https://github.com/$REPO.git 再运行其中的 scripts/install.sh）"
+say "下载源码（$REPO @ $REF）..."
+ok=0
+for f in "${FILES[@]}"; do
+  mkdir -p "$TMP/app/$(dirname "$f")"
+  if fetch_file "$CDN/$f" "$TMP/app/$f" 2>/dev/null; then
+    ok=1
+  else
+    ok=0
+    break
+  fi
+done
+
+if [ "$ok" != "1" ]; then
+  rm -rf "$TMP/app" "$TMP/src.tar.gz"
+  say "CDN 不可用，改从 GitHub 下载源码压缩包（最多等 90 秒）..."
+  if curl -fsSL --connect-timeout 8 --max-time 90 \
+      "https://github.com/$REPO/archive/refs/heads/$REF.tar.gz" -o "$TMP/src.tar.gz" 2>/dev/null \
+    || curl -fsSL --connect-timeout 8 --max-time 90 \
+      "https://github.com/$REPO/archive/refs/tags/$REF.tar.gz" -o "$TMP/src.tar.gz" 2>/dev/null; then
+    mkdir -p "$TMP/app"
+    tar -xzf "$TMP/src.tar.gz" -C "$TMP/app" --strip-components=1 2>/dev/null || true
+  fi
 fi
 
+if [ ! -f "$TMP/app/phonepad.py" ] || [ ! -f "$TMP/app/static/index.html" ]; then
+  die "源码下载失败。请检查树莓派网络后重试，或先在别的电脑下载源码再拷贝过来运行 scripts/install.sh"
+fi
 rm -rf "$APP_DIR"
-mv "$TMP/src" "$APP_DIR"
+mkdir -p "$PREFIX"
+mv "$TMP/app" "$APP_DIR"
+say "源码就绪（$(du -sh "$APP_DIR" | cut -f1)）"
 
 # ---------- 4. 安装 Python 依赖 ----------
-say "安装 Python 依赖..."
-"$VENV_DIR/bin/python" -m pip install --quiet --disable-pip-version-check --upgrade pip >/dev/null 2>&1 || true
-if ! "$VENV_DIR/bin/python" -m pip install --quiet --disable-pip-version-check -r "$APP_DIR/requirements.txt"; then
-  say "默认源较慢或失败，改用清华镜像重试..."
-  "$VENV_DIR/bin/python" -m pip install --quiet --disable-pip-version-check -r "$APP_DIR/requirements.txt" \
-    -i https://pypi.tuna.tsinghua.edu.cn/simple || die "依赖安装失败，请检查网络后重试"
+say "安装依赖（aiohttp / pynput / qrcode / pyperclip，约 30~90 秒，请稍候）..."
+PIP_PY="$VENV_DIR/bin/python"
+PIP_OPTS=(--quiet --disable-pip-version-check --timeout 15 --retries 1)
+# 树莓派（armv7l / aarch64）优先用 piwheels 的预编译轮子，避免源码编译
+EXTRA_INDEX=()
+case "$ARCH" in
+  armv7l|armv6l|aarch64|arm64) EXTRA_INDEX=(--extra-index-url https://www.piwheels.org/simple) ;;
+esac
+if ! "$PIP_PY" -m pip install "${PIP_OPTS[@]}" "${EXTRA_INDEX[@]}" \
+      -i https://pypi.tuna.tsinghua.edu.cn/simple -r "$APP_DIR/requirements.txt"; then
+  say "清华镜像失败，改用官方 PyPI 重试..."
+  "$PIP_PY" -m pip install "${PIP_OPTS[@]}" "${EXTRA_INDEX[@]}" \
+      -r "$APP_DIR/requirements.txt" || die "依赖安装失败，请检查网络后重试"
 fi
 
 # ---------- 5. 生成 phonepad 命令 ----------
