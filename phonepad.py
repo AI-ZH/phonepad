@@ -412,7 +412,26 @@ def build_parser():
     return parser
 
 
+def _ensure_utf8_stdio() -> None:
+    """终端编码不是 UTF-8 时（英文版 Windows 的 cp1252、重定向到管道等）也能打印中文。
+
+    交互式 Windows 控制台走 WriteConsoleW 不受影响；管道 / 非 UTF-8 终端下把输出改成
+    UTF-8 + errors="replace"，避免打印帮助或横幅时 UnicodeEncodeError 崩溃。
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            enc = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
+            if enc != "utf8":
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            try:
+                stream.reconfigure(errors="replace")
+            except Exception:
+                pass
+
+
 def main(argv=None) -> int:
+    _ensure_utf8_stdio()
     args = build_parser().parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
