@@ -1,0 +1,171 @@
+# PhonePad · 把触屏手机变成电脑的触控板 / 鼠标
+
+手机**不用装 App**，扫码即用：电脑上跑一个 Python 小服务，手机浏览器打开页面就是一块多指触控板，
+通过局域网 WebSocket 实时控制电脑的鼠标、滚轮和键盘。
+
+> **PhonePad** turns any touchscreen phone into a wireless trackpad / mouse for your computer — nothing to install on the phone: run the Python server, scan the QR code with your camera, and the browser page becomes a multi-touch trackpad (move, tap, long-press drag, two-finger scroll, right/middle click) plus a keyboard remote. Works on Windows / macOS / Linux (X11) over your LAN with a 4-digit pairing code.
+
+```
+ 手机浏览器（static/index.html，多指触控板 + 键盘 + 设置）
+        │  WebSocket（同一 Wi-Fi，带 4 位配对码）
+        ▼
+ phonepad.py（aiohttp：HTTP 页面 + /ws + 启动打印二维码）
+        │  gestures.py：轻点 / 滑动 / 长按拖拽 / 双指滚动 / 多指轻点
+        ▼
+ backends.py（pynput 注入系统鼠标键盘；--dry-run 时只打印动作）
+```
+
+## 功能
+
+- **单指**：滑动移动光标、轻点左键、长按约 0.45 秒进入拖拽（再拖、松手结束）
+- **双指**：滑动滚动（自然滚动方向，可反转）、轻点右键
+- **三指**：轻点中键
+- 轻点有抖动容差，不会因为手指轻微抖动把光标带偏
+- 底部 **左键 / 右键** 快捷按钮，以及 **键盘** 面板：输入文字发送到电脑（中文自动走剪贴板粘贴）、
+  30 个快捷键芯片（Esc、Enter、方向键、Ctrl+C/V/X/Z/A/S、Alt+Tab、Win、F5、F11、音量/媒体键等）
+- 右上角设置：光标灵敏度、滚动速度、反转滚动方向、震动反馈（设置保存在电脑端，重连后保留）
+- 每次启动随机生成 4 位配对码并写进二维码，同网段的人不扫码连不上；断线自动重连
+- Windows / macOS / Linux（X11）通用
+
+## 界面截图
+
+手机端（390×844 视口）：
+
+| 触控板 | 多指触控 |
+| --- | --- |
+| ![触控板](screenshots/01-pad.png) | ![多指触控](screenshots/02-touch.png) |
+
+| 键盘与快捷键 | 设置 |
+| --- | --- |
+| ![键盘面板](screenshots/03-keyboard.png) | ![设置](screenshots/04-settings.png) |
+
+## 快速开始
+
+要求：电脑有 **Python 3.9+**，手机和电脑连**同一个 Wi-Fi**。
+
+```bash
+git clone https://github.com/AI-ZH/phonepad.git
+cd phonepad
+pip install -r requirements.txt
+python phonepad.py
+```
+
+Windows 也可以直接双击 `start.bat`。
+
+启动后终端会打印二维码和地址，例如 `http://192.168.1.8:8765/?k=ab12`：
+
+1. 手机相机 / 微信「扫一扫」扫描终端里的二维码，在浏览器打开（iOS 用 Safari，Android 用 Chrome / 系统浏览器）
+2. 也可以手动在手机浏览器输入终端打印的地址
+3. 状态变成「● 电脑名」即可开始控制
+
+## 手势一览
+
+| 手势 | 效果 |
+| --- | --- |
+| 单指滑动 | 移动光标（滑满整个触控板 ≈ 移动一个屏幕，可调灵敏度） |
+| 单指轻点 | 左键单击 |
+| 单指长按后拖动 | 按住左键拖拽（拖文件、选文字、拖动窗口），松手结束 |
+| 双指滑动 | 上下滚动；水平滑动可横向滚动 |
+| 双指轻点 | 右键单击 |
+| 三指轻点 | 中键单击 |
+
+> 长按开始时手机会轻震一下，表示已经"按住左键"。
+
+## 命令行参数
+
+| 参数 | 说明 |
+| --- | --- |
+| `--port 8765` | 监听端口（默认 8765，被占用会自动顺延） |
+| `--host 0.0.0.0` | 监听地址；默认所有网卡，改成 `127.0.0.1` 则只允许本机访问 |
+| `--sensitivity 1.0` | 初始光标灵敏度（0.2 ~ 4.0，手机设置里也能调） |
+| `--scroll-sensitivity 1.0` | 初始滚动速度 |
+| `--invert-scroll` | 反转滚动方向（传统鼠标滚轮方向） |
+| `--name 书房电脑` | 手机上显示的电脑名称（默认用系统主机名） |
+| `--token ab12` | 固定配对码；默认每次启动随机生成 4 位 |
+| `--no-token` | 关闭配对码校验（局域网内任何人都能控制，不推荐） |
+| `--dry-run` | 不真正控制鼠标，只在终端打印动作，用于调试 / 无图形环境 |
+| `--no-qr` | 不在终端打印二维码 |
+| `-v` | 输出调试日志 |
+
+## 平台说明
+
+- **Windows**：首次启动 Windows 防火墙会弹窗，勾选「专用网络」并允许；如果当时点了取消，到
+  「Windows 安全中心 → 防火墙和网络保护 → 允许应用通过防火墙」里把 `python.exe` 勾上即可。
+  高分屏已按物理像素换算坐标。
+- **macOS**：需要在「系统设置 → 隐私与安全性 → 辅助功能」里勾选运行它的终端（或 Python）；
+  首次发送中文时系统会请求控制剪贴板的权限，允许即可。命令用 `python3`。
+- **Linux**：需要 X11 会话（Wayland 下 pynput 可能只在部分窗口生效，可先 `--dry-run` 验证）；
+  发送中文需要 `pyperclip` 的依赖 `xclip`/`xsel`，或者已安装 `python3-tk`。
+- **手机端**：页面需要保持在前台（浏览器安全限制），手机自动熄屏后重新点亮、页面还在就能继续用。
+  局域网是 HTTP，浏览器不开放 Wake Lock，无法靠页面阻止熄屏；要锁屏/后台控制只能做原生 App。
+
+## 安全说明
+
+- 服务只面向局域网，WebSocket 连接要校验配对码（`?k=xxxx`），配对码写在二维码里，每次启动随机。
+- 在公共 Wi-Fi / 合租房等环境使用时，用 `--token` 固定一个只有你知道的配对码；不用时直接 Ctrl+C 退出。
+- 建议在 Windows 防火墙里把 Python 的网络访问限制为「专用网络」。
+
+## 常见问题
+
+- **一直显示「连不上电脑」**：确认手机和电脑在同一个 Wi-Fi（不是访客网络）；路由器开了 AP 隔离 / 客户端隔离时设备互不可见；
+  Windows 检查防火墙；可以先用电脑浏览器打开终端打印的地址自测。
+- **提示「配对码不正确 · 请重新扫码」**：配对码每次启动会变，扫终端里最新的二维码；地址中 `?k=` 后面就是配对码。
+- **光标太慢 / 太快**：右上角齿轮拖「光标灵敏度」，或启动时 `--sensitivity 1.4`。
+- **滚动方向和习惯相反**：设置里打开「反转滚动方向」（或 `--invert-scroll`）。
+- **中文输入不生效**：中文是通过「写剪贴板 + Ctrl/Cmd+V」粘贴的，个别禁止粘贴的软件里请改用快捷键芯片。
+- **长按没进入拖拽**：要按住不动约 0.45 秒（手机会震动）；手指先移动了就会按「移动光标」处理。
+- **鼠标键像被按住**：页面切走、断线时会自动松开；异常时刷新手机页面或重连一次即可。
+
+## 项目结构
+
+```
+phonepad/
+├── phonepad.py            入口：CLI、二维码、HTTP + WebSocket 服务
+├── gestures.py            手势状态机（纯逻辑，可单测）
+├── backends.py            鼠标键盘后端：PynputBackend / DryRunBackend
+├── static/index.html      手机端页面（单文件，无外部依赖）
+├── tests/
+│   ├── test_gestures.py   手势单元测试
+│   ├── test_server.py     WebSocket 协议集成测试（aiohttp TestClient）
+│   ├── e2e_playwright.py  端到端：真实鼠标注入 + 手机视口 + CDP 触摸事件
+│   └── _click_probe.py    E2E 辅助：接收真实点击的 Tk 探针窗口
+├── screenshots/           界面截图
+├── requirements.txt
+├── start.bat              Windows 双击启动
+├── LICENSE                MIT
+└── .github/workflows/tests.yml   CI：3.10 / 3.11 / 3.12 跑单元与协议测试
+```
+
+## 测试
+
+```bash
+# 单元测试 + 协议集成测试（29 项，不需要图形界面）
+python -m unittest discover -s tests -v
+
+# 端到端（需要一个可用的图形显示和 playwright + chromium）
+python tests/e2e_playwright.py
+```
+
+端到端测试会启动真实服务（pynput 注入 X11 鼠标），用手机视口运行页面并通过 CDP 注入触摸：
+验证单指滑动位移与屏幕比例一致、轻点 / 双指轻点 / 三指轻点分别触发左 / 右 / 中键、双指上划触发滚轮、
+长按拖拽按下并释放左键、设置同步到服务端等。
+
+## 协议（便于自行扩展）
+
+WebSocket：`ws://<电脑IP>:<端口>/ws?k=<配对码>`，消息均为 JSON：
+
+| 方向 | 消息 |
+| --- | --- |
+| 手机 → 电脑 | `{"type":"pointer","action":"down\|move\|up\|cancel","id":1,"x":0.5,"y":0.5}`（x/y 为触控板内归一化坐标） |
+| 手机 → 电脑 | `{"type":"click","button":"left\|right\|middle"}` |
+| 手机 → 电脑 | `{"type":"key","keys":["ctrl","c"]}`、`{"type":"text","text":"你好"}` |
+| 手机 → 电脑 | `{"type":"config","sensitivity":1.2,"scroll_sensitivity":1.0,"invert_scroll":false}`、`{"type":"ping","t":123}` |
+| 电脑 → 手机 | `{"type":"welcome","device":"书房电脑","platform":"win32","config":{...}}`、`{"type":"pong","t":123}` |
+| 电脑 → 手机 | `{"type":"gesture","name":"left\|right\|middle\|drag\|drop"}`（用于震动反馈） |
+
+手势识别放在电脑端 `gestures.py` 的 `GestureEngine`，手感参数集中在一个 `GestureConfig` 里；
+换控制后端只需实现 `backends.BaseBackend` 的 `move/press/release/click/scroll/key/type_text`。
+
+## 许可
+
+[MIT](LICENSE) © 2026 AI-ZH
