@@ -2,7 +2,7 @@
 # PhonePad 一键安装脚本（树莓派 / Linux 桌面）
 #
 # 用法：
-#   curl -fsSL https://cdn.jsdelivr.net/gh/AI-ZH/phonepad@v1.2.0/scripts/install.sh | bash
+#   curl -fsSL https://cdn.jsdelivr.net/gh/AI-ZH/phonepad@v1.2.1/scripts/install.sh | bash
 # 或 GitHub 源：
 #   curl -fsSL https://raw.githubusercontent.com/AI-ZH/phonepad/main/scripts/install.sh | bash
 #
@@ -116,17 +116,41 @@ say "源码就绪（$(du -sh "$APP_DIR" | cut -f1)）"
 # ---------- 4. 安装 Python 依赖 ----------
 say "安装依赖（aiohttp / pynput / qrcode / pyperclip，约 30~90 秒，请稍候）..."
 PIP_PY="$VENV_DIR/bin/python"
-PIP_OPTS=(--quiet --disable-pip-version-check --timeout 15 --retries 1)
-# 树莓派（armv7l / aarch64）优先用 piwheels 的预编译轮子，避免源码编译
+PIP_OPTS=(--quiet --disable-pip-version-check --timeout 25 --retries 2)
+# 只有 32 位树莓派系统（armv7l/armv6l）才附加 piwheels（官方源没有 armv7l 轮子）；
+# aarch64 的 PyPI 官方/镜像本身就有预编译轮子，少查一个源更稳、更快。
 EXTRA_INDEX=()
 case "$ARCH" in
-  armv7l|armv6l|aarch64|arm64) EXTRA_INDEX=(--extra-index-url https://www.piwheels.org/simple) ;;
+  armv7l|armv6l) EXTRA_INDEX=(--extra-index-url https://www.piwheels.org/simple) ;;
 esac
-if ! "$PIP_PY" -m pip install "${PIP_OPTS[@]}" "${EXTRA_INDEX[@]}" \
-      -i https://pypi.tuna.tsinghua.edu.cn/simple -r "$APP_DIR/requirements.txt"; then
-  say "清华镜像失败，改用官方 PyPI 重试..."
-  "$PIP_PY" -m pip install "${PIP_OPTS[@]}" "${EXTRA_INDEX[@]}" \
-      -r "$APP_DIR/requirements.txt" || die "依赖安装失败，请检查网络后重试"
+# 依次尝试国内多个 PyPI 镜像，最后回退官方源；某个源断连（RemoteDisconnected）时自动换下一个
+MIRRORS=(
+  "https://pypi.tuna.tsinghua.edu.cn/simple"
+  "https://mirrors.aliyun.com/pypi/simple"
+  "https://pypi.mirrors.ustc.edu.cn/simple"
+  "https://pypi.org/simple"
+)
+PIP_OK=0
+for m in "${MIRRORS[@]}"; do
+  say "尝试镜像：$m"
+  if "$PIP_PY" -m pip install "${PIP_OPTS[@]}" "${EXTRA_INDEX[@]}" -i "$m" -r "$APP_DIR/requirements.txt"; then
+    PIP_OK=1
+    break
+  fi
+  warn "该源不可用或不稳定，换下一个..."
+done
+if [ "$PIP_OK" != "1" ]; then
+  # 最后兜底：直接用系统 apt 的 Python 包（Debian / 树莓派官方源里这些都带）
+  warn "所有 PyPI 镜像都失败了，尝试用系统 apt 包兜底..."
+  if apt_install python3-aiohttp python3-pynput python3-qrcode python3-pyperclip; then
+    rm -rf "$VENV_DIR"
+    "$PY" -m venv --system-site-packages "$VENV_DIR" || die "无法重建虚拟环境"
+    "$VENV_DIR/bin/python" -c 'import aiohttp, pynput, qrcode, pyperclip' \
+      || die "apt 安装的依赖仍不可用，请检查树莓派的网络（DNS / 代理）后重试"
+    say "已通过系统 apt 包安装依赖"
+  else
+    die "依赖安装失败。请检查树莓派网络后重新运行安装命令（已下载的源码和虚拟环境会复用，不会重来）"
+  fi
 fi
 
 # ---------- 5. 生成 phonepad 命令 ----------
