@@ -2,7 +2,7 @@
 # PhonePad 一键安装脚本（树莓派 / Linux 桌面）
 #
 # 用法：
-#   curl -fsSL https://cdn.jsdelivr.net/gh/AI-ZH/phonepad@v1.2.1/scripts/install.sh | bash
+#   curl -fsSL https://cdn.jsdelivr.net/gh/AI-ZH/phonepad@v1.2.2/scripts/install.sh | bash
 # 或 GitHub 源：
 #   curl -fsSL https://raw.githubusercontent.com/AI-ZH/phonepad/main/scripts/install.sh | bash
 #
@@ -160,6 +160,42 @@ cat > "$BIN" <<EOF
 exec "$VENV_DIR/bin/python" "$APP_DIR/phonepad.py" "\$@"
 EOF
 chmod +x "$BIN"
+
+# ---------- 5.5 有桌面环境时生成桌面图标（树莓派等） ----------
+DESKTOP_DIR=""
+if command -v xdg-user-dir >/dev/null 2>&1; then
+  DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+fi
+if [ -z "$DESKTOP_DIR" ] || [ "$DESKTOP_DIR" = "$HOME" ]; then
+  [ -d "$HOME/Desktop" ] && DESKTOP_DIR="$HOME/Desktop"
+fi
+if [ -n "$DESKTOP_DIR" ] && [ -d "$DESKTOP_DIR" ]; then
+  # 桌面入口的包装脚本：程序退出或出错时停住窗口，方便看报错
+  LAUNCHER="$PREFIX/phonepad-desktop.sh"
+  cat > "$LAUNCHER" <<EOF
+#!/bin/sh
+"$VENV_DIR/bin/python" "$APP_DIR/phonepad.py" "\$@"
+rc=\$?
+echo
+echo "PhonePad 已停止（退出码 \$rc）。按回车关闭此窗口。"
+read -r _
+EOF
+  chmod +x "$LAUNCHER"
+  ENTRY="$DESKTOP_DIR/phonepad.desktop"
+  cat > "$ENTRY" <<EOF
+[Desktop Entry]
+Type=Application
+Name=PhonePad 手机触控板
+Comment=把触屏手机变成电脑触控板 / 鼠标
+Exec=$LAUNCHER
+Icon=computer
+Terminal=true
+Categories=Utility;
+EOF
+  chmod +x "$ENTRY"
+  gio set "$ENTRY" metadata::trusted true >/dev/null 2>&1 || true
+  say "桌面图标已创建：$ENTRY"
+fi
 
 # ---------- 6. 收尾提示 ----------
 say "安装完成 ✓  已装到：$PREFIX"
