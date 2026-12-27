@@ -43,7 +43,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
       - name: Build Linux binary
-        run: pyinstaller --noconfirm --onefile --name phonepad-linux-x64 --add-data "static:static" --collect-submodules pynput phonepad.py
+        run: pyinstaller --noconfirm --onefile --name phonepad-linux-x64 --add-data "static:static" --collect-submodules pynput --collect-all evdev phonepad.py
       - name: Smoke test binary
         run: |
           ./dist/phonepad-linux-x64 --help

@@ -1,12 +1,17 @@
 """鼠标 / 键盘后端。
 
 * ``PynputBackend``：真正向操作系统注入鼠标和键盘事件（Windows / macOS / Linux X11）。
+* ``UinputBackend``：Linux 内核 uinput 虚拟鼠标键盘（Wayland / X11 通用，树莓派 Wayland 桌面用）。
 * ``DryRunBackend``：不碰系统，只记录动作（``--dry-run`` 调试与单元测试用）。
 """
 
 from __future__ import annotations
 
 import logging
+import os
+import re
+import shutil
+import subprocess
 import sys
 import threading
 
@@ -39,6 +44,10 @@ for _i in range(1, 13):
 
 class BaseBackend:
     name = "base"
+    label = ""
+
+    def close(self):
+        """释放系统资源（默认无操作）。"""
 
     def screen_size(self):
         return (1920, 1080)
@@ -70,6 +79,7 @@ class DryRunBackend(BaseBackend):
     """只记录、不真正操作系统的后端；维护一个虚拟光标位置方便测试断言。"""
 
     name = "dry-run"
+    label = "dry-run"
 
     def __init__(self, screen=(1920, 1080), verbose=False):
         self._screen = (int(screen[0]), int(screen[1]))
@@ -141,6 +151,28 @@ def _enable_dpi_awareness():
 def _query_screen_size():
     """尽量拿到真实屏幕像素尺寸（用于把触控板滑动距离换算成光标像素）。"""
     _enable_dpi_awareness()
+    if sys.platform.startswith("linux"):
+        # 1) 环境变量覆盖：PHONEPAD_SCREEN=1920x1080
+        m = re.match(r"^\s*(\d+)\s*[xX×]\s*(\d+)\s*$", os.environ.get("PHONEPAD_SCREEN", ""))
+        if m:
+            return int(m.group(1)), int(m.group(2))
+        # 2) DRM sysfs：树莓派等单屏设备（Wayland 下 tkinter 不一定可用）
+        try:
+            import glob
+
+            for path in sorted(glob.glob("/sys/class/drm/card*-*/modes")):
+                try:
+                    with open(path, "r", encoding="ascii", errors="ignore") as f:
+                        first = f.readline().strip()
+                except OSError:
+                    continue
+                m = re.match(r"^(\d+)x(\d+)$", first)
+                if m:
+                    w, h = int(m.group(1)), int(m.group(2))
+                    if w >= 640 and h >= 480:
+                        return w, h
+        except Exception:
+            pass
     if sys.platform == "win32":
         try:
             import ctypes
@@ -192,6 +224,7 @@ class PynputBackend(BaseBackend):
     """基于 pynput 的真实鼠标 / 键盘注入。"""
 
     name = "pynput"
+    label = "pynput"
 
     def __init__(self):
         _enable_dpi_awareness()
@@ -305,3 +338,297 @@ class PynputBackend(BaseBackend):
         except Exception as exc:
             log.debug("tkinter 剪贴板粘贴失败: %s", exc)
             return False
+
+
+# ------------------------------------------------------------------ Linux uinput（Wayland 兼容）
+# 事件常量与 <linux/input-event-codes.h> 一致；不依赖 evdev 就能做纯逻辑单元测试
+EV_SYN, EV_KEY, EV_REL = 0x00, 0x01, 0x02
+SYN_REPORT = 0
+REL_X, REL_Y, REL_HWHEEL, REL_WHEEL = 0, 1, 6, 8
+BTN_LEFT, BTN_RIGHT, BTN_MIDDLE = 272, 273, 274
+KEY_LEFTSHIFT, KEY_RIGHTSHIFT = 42, 54
+
+KEY_CODES = {
+    "ctrl": 29, "ctrl_l": 29, "ctrl_r": 97,
+    "alt": 56, "alt_l": 56, "alt_r": 100, "altgr": 100,
+    "shift": KEY_LEFTSHIFT, "shift_l": KEY_LEFTSHIFT, "shift_r": KEY_RIGHTSHIFT,
+    "cmd": 125, "cmd_l": 125, "cmd_r": 126, "win": 125, "super": 125,
+    "enter": 28, "return": 28, "esc": 1, "escape": 1,
+    "tab": 15, "backspace": 14, "delete": 111, "del": 111,
+    "space": 57, "up": 103, "down": 108, "left": 105, "right": 106,
+    "home": 102, "end": 107, "pageup": 104, "pagedown": 109,
+    "insert": 110, "printscreen": 99, "prtsc": 99, "capslock": 58,
+    "media_play_pause": 164, "media_next": 163, "media_previous": 165,
+    "media_volume_up": 115, "media_volume_down": 114, "media_volume_mute": 113,
+}
+for _i in range(1, 11):
+    KEY_CODES[f"f{_i}"] = 58 + _i  # f1=59 ... f10=68
+KEY_CODES["f11"] = 87
+KEY_CODES["f12"] = 88
+
+LETTER_CODES = {
+    "a": 30, "b": 48, "c": 46, "d": 32, "e": 18, "f": 33, "g": 34, "h": 35,
+    "i": 23, "j": 36, "k": 37, "l": 38, "m": 50, "n": 49, "o": 24, "p": 25,
+    "q": 16, "r": 19, "s": 31, "t": 20, "u": 22, "v": 47, "w": 17, "x": 45,
+    "y": 21, "z": 44,
+}
+
+# ASCII 可见字符 -> (evdev 键码, 是否需要 Shift)，按美式键盘布局
+CHAR_KEYS = {}
+for _ch, _code in LETTER_CODES.items():
+    CHAR_KEYS[_ch] = (_code, False)
+    CHAR_KEYS[_ch.upper()] = (_code, True)
+for _d, _sc in zip("1234567890", "!@#$%^&*()"):
+    CHAR_KEYS[_d] = (2 + "1234567890".index(_d), False)
+    CHAR_KEYS[_sc] = (2 + "1234567890".index(_d), True)
+CHAR_KEYS.update({
+    "-": (12, False), "_": (12, True),
+    "=": (13, False), "+": (13, True),
+    "[": (26, False), "{": (26, True),
+    "]": (27, False), "}": (27, True),
+    ";": (39, False), ":": (39, True),
+    "'": (40, False), '"': (40, True),
+    "`": (41, False), "~": (41, True),
+    "\\": (43, False), "|": (43, True),
+    ",": (51, False), "<": (51, True),
+    ".": (52, False), ">": (52, True),
+    "/": (53, False), "?": (53, True),
+    " ": (57, False), "\t": (15, False),
+})
+ALL_KEY_CODES = sorted(
+    set(KEY_CODES.values()) | {c for c, _ in CHAR_KEYS.values()}
+    | {KEY_LEFTSHIFT, KEY_RIGHTSHIFT, BTN_LEFT, BTN_RIGHT, BTN_MIDDLE}
+)
+
+
+def linux_session_type():
+    """当前 Linux 图形会话：'wayland' / 'x11' / 'unknown'。"""
+    sess = os.environ.get("XDG_SESSION_TYPE", "").lower()
+    if os.environ.get("WAYLAND_DISPLAY") or sess == "wayland":
+        return "wayland"
+    if os.environ.get("DISPLAY") or sess == "x11":
+        return "x11"
+    return "unknown"
+
+
+def _wl_copy(text):
+    """Wayland 剪贴板写入（wl-clipboard 包的 wl-copy）；成功返回 True。"""
+    if not shutil.which("wl-copy"):
+        return False
+    try:
+        subprocess.run(
+            ["wl-copy"], input=text.encode("utf-8"), timeout=3, check=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        return True
+    except Exception:
+        return False
+
+
+def _wl_paste():
+    if not shutil.which("wl-paste"):
+        return None
+    try:
+        r = subprocess.run(["wl-paste", "-n"], capture_output=True, timeout=3)
+        if r.returncode == 0:
+            return r.stdout.decode("utf-8", "replace")
+    except Exception:
+        pass
+    return None
+
+
+class UinputBackend(BaseBackend):
+    """Linux uinput 虚拟鼠标键盘：内核级注入，Wayland 和 X11 桌面都能用。
+
+    原理：通过 /dev/uinput 注册一块虚拟的「鼠标 + 键盘」设备，Wayland 合成器
+    （树莓派 OS 的 labwc、GNOME、KDE 等）和 X11 都会把它当成真实外设读取，
+    所以不依赖 X11 的 XTest，也不需要额外的守护进程。
+    需要：内核 uinput 模块 + 当前用户对 /dev/uinput 有写权限（安装脚本会自动配置）。
+    """
+
+    name = "uinput"
+    label = "uinput 虚拟输入（Wayland 兼容）"
+
+    def __init__(self, screen=None, ui_factory=None):
+        self._buttons = {"left": BTN_LEFT, "right": BTN_RIGHT, "middle": BTN_MIDDLE}
+        self._cmd_key = "ctrl"
+        self._screen = screen or _query_screen_size()
+        self._acc_x = 0.0
+        self._acc_y = 0.0
+        self._ui = ui_factory() if ui_factory is not None else self._create_ui()
+
+    @staticmethod
+    def _create_ui():
+        try:
+            from evdev import UInput, UInputError
+        except Exception as exc:
+            raise RuntimeError("缺少 evdev 依赖（pip install evdev 或 apt install python3-evdev）") from exc
+        caps = {
+            EV_KEY: ALL_KEY_CODES,
+            EV_REL: [REL_X, REL_Y, REL_WHEEL, REL_HWHEEL],
+        }
+        try:
+            return UInput(
+                caps,
+                name="PhonePad Virtual Input",
+                vendor=0x1234,
+                product=0x5678,
+                version=1,
+            )
+        except PermissionError as exc:
+            raise RuntimeError("/dev/uinput 没有写权限（需要 sudo 配置一次，详见下方提示）") from exc
+        except UInputError as exc:
+            msg = str(exc)
+            low = msg.lower()
+            if "does not exist" in low or "not a character device" in low:
+                raise RuntimeError("系统里没有 /dev/uinput（内核未加载 uinput 模块，或运行在容器中）") from exc
+            if "permission" in low or "denied" in low:
+                raise RuntimeError("/dev/uinput 没有写权限（需要 sudo 配置一次，详见下方提示）") from exc
+            raise RuntimeError(f"创建虚拟输入设备失败：{msg}") from exc
+        except FileNotFoundError as exc:
+            raise RuntimeError("系统里没有 /dev/uinput（内核未加载 uinput 模块，或运行在容器中）") from exc
+        except OSError as exc:
+            raise RuntimeError(f"创建虚拟输入设备失败：{exc}") from exc
+
+    # ------------------------------------------------------------ 底层事件
+    def _emit(self, etype, code, value):
+        self._ui.write(etype, code, value)
+
+    def _syn(self):
+        self._ui.write(EV_SYN, SYN_REPORT, 0)
+
+    def _key_event(self, code, down):
+        self._emit(EV_KEY, code, 1 if down else 0)
+
+    def close(self):
+        try:
+            self._ui.close()
+        except Exception:
+            pass
+
+    def screen_size(self):
+        return self._screen
+
+    def move(self, dx, dy):
+        self._acc_x += dx
+        self._acc_y += dy
+        ix = int(self._acc_x)
+        iy = int(self._acc_y)
+        if ix or iy:
+            self._acc_x -= ix
+            self._acc_y -= iy
+            if ix:
+                self._emit(EV_REL, REL_X, ix)
+            if iy:
+                self._emit(EV_REL, REL_Y, iy)
+            self._syn()
+
+    def press(self, button):
+        self._key_event(self._buttons[button], True)
+        self._syn()
+
+    def release(self, button):
+        self._key_event(self._buttons[button], False)
+        self._syn()
+
+    def click(self, button):
+        self.press(button)
+        self.release(button)
+
+    def scroll(self, dx, dy):
+        dx, dy = int(dx), int(dy)
+        if dx:
+            self._emit(EV_REL, REL_HWHEEL, dx)
+        if dy:
+            self._emit(EV_REL, REL_WHEEL, dy)
+        if dx or dy:
+            self._syn()
+
+    # ------------------------------------------------------------ 键盘
+    def _resolve_key_tokens(self, keys):
+        codes = []
+        need_shift = False
+        for raw in keys:
+            n = str(raw).strip()
+            if not n:
+                continue
+            low = n.lower()
+            if low in KEY_CODES:
+                codes.append(KEY_CODES[low])
+            elif n in CHAR_KEYS:
+                code, shift = CHAR_KEYS[n]
+                codes.append(code)
+                need_shift = need_shift or shift
+            elif len(n) == 1 and low in CHAR_KEYS:
+                code, shift = CHAR_KEYS[low]
+                codes.append(code)
+                need_shift = need_shift or shift
+        return codes, need_shift
+
+    def key(self, keys):
+        codes, need_shift = self._resolve_key_tokens(keys)
+        if not codes:
+            return
+        press = list(codes)
+        if need_shift and KEY_LEFTSHIFT not in codes:
+            press.insert(0, KEY_LEFTSHIFT)
+        for c in press:
+            self._key_event(c, True)
+        self._syn()
+        for c in reversed(press):
+            self._key_event(c, False)
+        self._syn()
+
+    # ------------------------------------------------------------ 文本
+    def type_text(self, text):
+        if not text:
+            return
+        if text.isascii():
+            self._type_ascii(text)
+        elif not self._paste(text):
+            log.warning(
+                "无法输入非 ASCII 文本：Wayland 请安装 wl-clipboard（sudo apt install wl-clipboard），"
+                "X11 请安装 xclip"
+            )
+
+    def _type_ascii(self, text):
+        for ch in text.replace("\r\n", "\n").replace("\r", "\n"):
+            if ch == "\n":
+                self.key(["enter"])
+                continue
+            ent = CHAR_KEYS.get(ch)
+            if not ent:
+                continue
+            code, shift = ent
+            if shift:
+                self._key_event(KEY_LEFTSHIFT, True)
+            self._key_event(code, True)
+            self._syn()
+            self._key_event(code, False)
+            if shift:
+                self._key_event(KEY_LEFTSHIFT, False)
+            self._syn()
+
+    def _paste(self, text):
+        """非 ASCII 文本（中文等）：写入剪贴板再 Ctrl+V。"""
+        wayland = bool(os.environ.get("WAYLAND_DISPLAY")) or linux_session_type() == "wayland"
+        if wayland and shutil.which("wl-copy"):
+            old = _wl_paste()
+            if _wl_copy(text):
+                self.key(["ctrl", "v"])
+                if old is not None:
+                    threading.Timer(0.8, lambda: _wl_copy(old)).start()
+                return True
+        if _pyperclip is not None:
+            try:
+                try:
+                    old = _pyperclip.paste()
+                except Exception:
+                    old = None
+                _pyperclip.copy(text)
+                self.key(["ctrl", "v"])
+                threading.Timer(0.8, _restore_pyperclip, args=(text, old)).start()
+                return True
+            except Exception as exc:
+                log.debug("pyperclip 粘贴失败: %s", exc)
+        return False

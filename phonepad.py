@@ -386,7 +386,11 @@ def print_banner(urls, token, backend: BaseBackend, dry_run: bool, show_qr: bool
     if show_qr and urls:
         print_qr(urls[0])
         print()
-    mode = "dry-run（只打印动作，不控制鼠标）" if dry_run else f"pynput（真正控制鼠标）· 屏幕 {backend.screen_size()[0]}×{backend.screen_size()[1]}"
+    if dry_run:
+        mode = "dry-run（只打印动作，不控制鼠标）"
+    else:
+        label = getattr(backend, "label", "") or backend.name
+        mode = f"{label}（真正控制鼠标）· 屏幕 {backend.screen_size()[0]}×{backend.screen_size()[1]}"
     print(f"  控制模式：{mode}")
     print(f"  配对码：{token if token else '已关闭（--no-token）'}")
     print("  按 Ctrl+C 退出")
@@ -407,6 +411,9 @@ def build_parser():
     parser.add_argument("--token", default=None, help="固定配对码（默认随机生成 4 位）")
     parser.add_argument("--no-token", action="store_true", help="关闭配对码校验（同一局域网内任何人都能控制，不推荐）")
     parser.add_argument("--dry-run", action="store_true", help="不真正控制鼠标，只在终端打印动作（调试用）")
+    parser.add_argument("--backend", choices=("auto", "pynput", "uinput"), default="auto",
+                        help="鼠标后端：auto 自动选择（Linux Wayland 用 uinput，其余用 pynput）；"
+                             "uinput 为 Linux 内核虚拟输入（Wayland/X11 通用）；pynput 为传统 X11 后端")
     parser.add_argument("--no-qr", action="store_true", help="不在终端打印二维码")
     parser.add_argument("-v", "--verbose", action="store_true", help="输出调试日志")
     return parser
@@ -430,6 +437,50 @@ def _ensure_utf8_stdio() -> None:
                 pass
 
 
+UINPUT_HINT = (
+    "Wayland 桌面需要 /dev/uinput 写权限。运行一次安装脚本即可自动配置（会要求输入登录密码）：\n"
+    "  curl -fsSL https://cdn.jsdelivr.net/gh/AI-ZH/phonepad@v1.3.0/scripts/install.sh | bash\n"
+    "或手动执行下面几条命令后重新登录 / 重启：\n"
+    "  sudo modprobe uinput\n"
+    "  echo 'KERNEL==\"uinput\", SUBSYSTEM==\"misc\", GROUP=\"input\", MODE=\"0660\"' | sudo tee /etc/udev/rules.d/60-phonepad-uinput.rules\n"
+    "  sudo udevadm control --reload-rules && sudo udevadm trigger /sys/class/misc/uinput\n"
+    "  sudo usermod -aG input $USER\n"
+    "  sudo setfacl -m u:$USER:rw /dev/uinput   # 立即生效，不必重启\n"
+    "只想先验证手机页面可以加 --dry-run。"
+)
+
+
+def _make_backend(args):
+    """按运行环境挑鼠标后端。返回 (backend, 错误提示)；失败时 backend 为 None。"""
+    if args.dry_run:
+        return DryRunBackend(verbose=True), None
+    force = getattr(args, "backend", "auto")
+    if sys.platform.startswith("linux"):
+        from backends import UinputBackend, linux_session_type
+
+        sess = linux_session_type()
+        if force == "uinput" or (force == "auto" and sess == "wayland"):
+            try:
+                return UinputBackend(), None
+            except Exception as exc:
+                return None, f"无法启动 Wayland 虚拟鼠标（uinput）：{exc}\n{UINPUT_HINT}"
+    try:
+        return PynputBackend(), None
+    except Exception as exc:
+        if sys.platform.startswith("linux") and force == "auto":
+            from backends import UinputBackend
+
+            try:
+                return UinputBackend(), None
+            except Exception:
+                pass
+        return None, (
+            f"无法初始化鼠标控制（pynput）：{exc}\n"
+            "请先安装依赖（pip install -r requirements.txt），并确认是在有图形桌面的环境里运行；"
+            "只想看协议效果可以加 --dry-run。"
+        )
+
+
 def main(argv=None) -> int:
     _ensure_utf8_stdio()
     args = build_parser().parse_args(argv)
@@ -438,16 +489,10 @@ def main(argv=None) -> int:
         format="%(asctime)s %(message)s", datefmt="%H:%M:%S",
     )
 
-    if args.dry_run:
-        backend: BaseBackend = DryRunBackend(verbose=True)
-    else:
-        try:
-            backend = PynputBackend()
-        except Exception as exc:
-            print("无法初始化鼠标控制（pynput）：", exc, file=sys.stderr)
-            print("请先安装依赖（pip install -r requirements.txt），并确认是在有图形桌面的环境里运行；"
-                  "只想看协议效果可以加 --dry-run。", file=sys.stderr)
-            return 2
+    backend, err = _make_backend(args)
+    if backend is None:
+        print(err, file=sys.stderr)
+        return 2
 
     token = "" if args.no_token else (args.token if args.token is not None else secrets.token_hex(2))
     config = GestureConfig(
@@ -475,6 +520,11 @@ def main(argv=None) -> int:
         web.run_app(app, host=args.host, port=port, print=None, access_log=None)
     except KeyboardInterrupt:
         pass
+    finally:
+        try:
+            backend.close()
+        except Exception:
+            pass
     return 0
 
 

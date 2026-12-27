@@ -3,7 +3,7 @@
 手机**不用装 App**，扫码即用：电脑上跑一个 Python 小服务，手机浏览器打开页面就是一块多指触控板，
 通过局域网 WebSocket 实时控制电脑的鼠标、滚轮和键盘。
 
-> **PhonePad** turns any touchscreen phone into a wireless trackpad / mouse for your computer — nothing to install on the phone: run the Python server, scan the QR code with your camera, and the browser page becomes a multi-touch trackpad (move, tap, long-press drag, two-finger scroll, right/middle click) plus a keyboard remote. Works on Windows / macOS / Linux (X11) over your LAN with a 4-digit pairing code.
+> **PhonePad** turns any touchscreen phone into a wireless trackpad / mouse for your computer — nothing to install on the phone: run the Python server, scan the QR code with your camera, and the browser page becomes a multi-touch trackpad (move, tap, long-press drag, two-finger scroll, right/middle click) plus a keyboard remote. Works on Windows / macOS / Linux (X11 and Wayland via kernel uinput) over your LAN with a 4-digit pairing code.
 
 ```
  手机浏览器（static/index.html，多指触控板 + 键盘 + 设置）
@@ -25,7 +25,7 @@
   30 个快捷键芯片（Esc、Enter、方向键、Ctrl+C/V/X/Z/A/S、Alt+Tab、Win、F5、F11、音量/媒体键等）
 - 右上角设置：光标灵敏度、滚动速度、反转滚动方向、震动反馈（设置保存在电脑端，重连后保留）
 - 每次启动随机生成 4 位配对码并写进二维码，同网段的人不扫码连不上；断线自动重连
-- Windows / macOS / Linux（X11）通用
+- Windows / macOS / Linux 通用（Linux 桌面 Wayland 用内核 uinput 虚拟鼠标，X11 用 pynput）
 
 ## 界面截图
 
@@ -90,8 +90,8 @@ phonepad --port 9000
 - 系统没有 `python3` 或 `python3-venv` 时会自动 `sudo apt-get install` 补齐，可能需要输入 sudo 密码。
 - 重新运行同一句命令即可升级；卸载：`rm -rf ~/.local/share/phonepad ~/.local/bin/phonepad`。
 - 需要 **Raspberry Pi OS Desktop（有图形界面）**，Lite 无桌面版没有图形光标可控制。
-- 树莓派 OS Bookworm 默认是 Wayland，而 pynput 只支持 X11：执行 `sudo raspi-config` → `Advanced Options` → `Wayland` → `X11`，重启并在登录界面选择 X11 会话。
-- 想用手机发中文（剪贴板粘贴）需要装 `xclip`：`sudo apt install xclip`。
+- 树莓派 OS 默认的 **Wayland 桌面（labwc）可以直接用**：脚本会自动配置 `/dev/uinput` 权限（需要输入一次 sudo 密码），PhonePad 检测到 Wayland 会自动改用内核级 uinput 虚拟鼠标键盘，不需要切回 X11；如果启动时报 `/dev/uinput` 无权限，重新登录或重启一次即可（也可临时 `sudo setfacl -m u:$USER:rw /dev/uinput`）。
+- 想用手机发中文（剪贴板粘贴）：Wayland 装 `wl-clipboard`，X11 装 `xclip`：`sudo apt install wl-clipboard xclip`。
 - 64 位 Ubuntu 22.04+ / Debian 12+ 也可以直接从 [Releases](https://github.com/AI-ZH/phonepad/releases) 下载单文件 `phonepad-linux-x64`：
   `chmod +x phonepad-linux-x64 && ./phonepad-linux-x64`。
 
@@ -126,6 +126,7 @@ phonepad --port 9000
 | `--name 书房电脑` | 手机上显示的电脑名称（默认用系统主机名） |
 | `--token ab12` | 固定配对码；默认每次启动随机生成 4 位 |
 | `--no-token` | 关闭配对码校验（局域网内任何人都能控制，不推荐） |
+| `--backend auto` | 鼠标后端：`auto` 自动选（Linux Wayland 用 uinput，其余用 pynput）；`uinput` Linux 内核虚拟输入；`pynput` 传统后端 |
 | `--dry-run` | 不真正控制鼠标，只在终端打印动作，用于调试 / 无图形环境 |
 | `--no-qr` | 不在终端打印二维码 |
 | `-v` | 输出调试日志 |
@@ -137,8 +138,8 @@ phonepad --port 9000
   高分屏已按物理像素换算坐标。
 - **macOS**：需要在「系统设置 → 隐私与安全性 → 辅助功能」里勾选运行它的终端（或 Python / PhonePad）；
   首次发送中文时系统会请求控制剪贴板的权限，允许即可。命令用 `python3`。
-- **Linux / 树莓派**：需要 X11 会话（Wayland 下 pynput 不生效，树莓派可在 `raspi-config` 切回 X11）；
-  发送中文需要 `pyperclip` 的依赖 `xclip`/`xsel`，或者已安装 `python3-tk`。
+- **Linux / 树莓派**：自动选择后端——Wayland 会话用 **uinput 内核虚拟鼠标键盘**（`/dev/uinput`，安装脚本会自动配置 udev 规则 + input 组 + 当前会话 ACL），X11 会话用 pynput；也可用 `--backend uinput|pynput` 手动指定。
+  发送中文：Wayland 需要 `wl-clipboard`（`wl-copy`），X11 需要 `xclip`/`xsel` 或 `python3-tk`。
 - **手机端**：页面需要保持在前台（浏览器安全限制），手机自动熄屏后重新点亮、页面还在就能继续用。
   局域网是 HTTP，浏览器不开放 Wake Lock，无法靠页面阻止熄屏；要锁屏/后台控制只能做原生 App。
 
@@ -169,11 +170,12 @@ phonepad/
 ├── static/index.html      手机端页面（单文件，无外部依赖）
 ├── tests/
 │   ├── test_gestures.py   手势单元测试
+│   ├── test_uinput.py     Linux uinput 虚拟鼠标/键盘后端测试（Wayland 兼容）
 │   ├── test_server.py     WebSocket 协议集成测试（aiohttp TestClient）
 │   ├── e2e_playwright.py  端到端：真实鼠标注入 + 手机视口 + CDP 触摸事件
 │   └── _click_probe.py    E2E 辅助：接收真实点击的 Tk 探针窗口
 ├── screenshots/           界面截图
-├── scripts/install.sh     树莓派 / Linux 一键安装脚本（独立 venv + phonepad 命令）
+├── scripts/install.sh     树莓派 / Linux 一键安装脚本（独立 venv + phonepad 命令 + 桌面图标 + uinput 权限配置）
 ├── requirements.txt
 ├── start.bat              Windows 双击启动（自动检查/安装依赖）
 ├── LICENSE                MIT
@@ -185,7 +187,7 @@ phonepad/
 ## 测试
 
 ```bash
-# 单元测试 + 协议集成测试（29 项，不需要图形界面）
+# 单元测试 + 协议集成测试（50 项，不需要图形界面）
 python -m unittest discover -s tests -v
 
 # 端到端（需要一个可用的图形显示和 playwright + chromium）
