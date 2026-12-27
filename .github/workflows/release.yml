@@ -1,0 +1,86 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Build PhonePad.exe
+        run: pyinstaller --noconfirm --onefile --name PhonePad --add-data "static;static" --collect-submodules pynput phonepad.py
+      - name: Smoke test exe
+        run: |
+          .\dist\PhonePad.exe --help
+          Get-Item .\dist\PhonePad.exe | Select-Object Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhonePad.exe
+          path: dist/PhonePad.exe
+
+  build-linux-x64:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Build Linux binary
+        run: pyinstaller --noconfirm --onefile --name phonepad-linux-x64 --add-data "static:static" --collect-submodules pynput phonepad.py
+      - name: Smoke test binary
+        run: |
+          ./dist/phonepad-linux-x64 --help
+          ls -lh dist/phonepad-linux-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phonepad-linux-x64
+          path: dist/phonepad-linux-x64
+
+  release:
+    needs: [build-windows, build-linux-x64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          body: |
+            ## 可直接运行的版本（无需安装 Python）
+
+            - **Windows**：下载 `PhonePad.exe`，双击运行（内置 Python 运行时与手机页面，单文件）。
+              首次运行 SmartScreen 提示时点「更多信息 → 仍要运行」，防火墙弹窗勾选「专用网络」并允许。
+            - **Linux x64**：下载 `phonepad-linux-x64`，`chmod +x phonepad-linux-x64 && ./phonepad-linux-x64`
+              （Ubuntu 22.04+ / Debian 12+ 等 glibc ≥ 2.35 的系统）。
+
+            ## 树莓派 / 其他 Linux
+
+            用一键脚本（自动创建虚拟环境 + 生成 `phonepad` 命令）：
+
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/AI-ZH/phonepad/main/scripts/install.sh | bash
+            phonepad
+            ```
+
+            国内网络可换：`curl -fsSL https://cdn.jsdelivr.net/gh/AI-ZH/phonepad@main/scripts/install.sh | bash`

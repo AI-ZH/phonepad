@@ -39,7 +39,26 @@
 | --- | --- |
 | ![键盘面板](screenshots/03-keyboard.png) | ![设置](screenshots/04-settings.png) |
 
-## 快速开始
+## 快速开始（选一种）
+
+| 你的电脑 | 最快方式 |
+| --- | --- |
+| Windows，不想装 Python | 去 [Releases](https://github.com/AI-ZH/phonepad/releases) 下载 `PhonePad.exe`，双击运行 |
+| Windows / macOS / Linux，已有 Python 3.9+ | `pip install -r requirements.txt && python phonepad.py`（Windows 也可双击 `start.bat`） |
+| 树莓派 / Linux 桌面 | 一行安装脚本：`curl -fsSL https://raw.githubusercontent.com/AI-ZH/phonepad/main/scripts/install.sh \| bash`，然后运行 `phonepad` |
+
+### 方式一：Windows 免 Python（`PhonePad.exe`）
+
+1. 打开 [Releases](https://github.com/AI-ZH/phonepad/releases) 下载最新版 `PhonePad.exe`
+   —— 单文件，内置 Python 运行时和手机网页，**不用装 Python、不用 pip**。
+2. 双击运行，弹出的窗口里就是二维码和手机访问地址。
+3. 首次运行若出现「Windows 已保护你的电脑」（SmartScreen，exe 未做代码签名）→ 点「更多信息 → 仍要运行」；
+   防火墙弹窗勾选「专用网络」并允许。
+4. 可以把它复制到桌面或固定到任务栏，以后双击即用。
+
+> 想继续用源码版：`winget install Python.Python.3.12` 装好 Python 后，双击 `start.bat` 即可。
+
+### 方式二：有 Python 的电脑（Windows / macOS / Linux）
 
 要求：电脑有 **Python 3.9+**，手机和电脑连**同一个 Wi-Fi**。
 
@@ -50,7 +69,31 @@ pip install -r requirements.txt
 python phonepad.py
 ```
 
-Windows 也可以直接双击 `start.bat`。
+macOS / Linux 若 `python` 不可用请改用 `python3`。Windows 也可以直接双击 `start.bat`（会自动检查并安装依赖）。
+
+### 方式三：树莓派 / Linux 桌面（一键脚本）
+
+```bash
+# GitHub 源
+curl -fsSL https://raw.githubusercontent.com/AI-ZH/phonepad/main/scripts/install.sh | bash
+# 国内网络可用 jsDelivr 镜像
+curl -fsSL https://cdn.jsdelivr.net/gh/AI-ZH/phonepad@main/scripts/install.sh | bash
+```
+
+脚本只装到当前用户目录（`~/.local/share/phonepad` 下的独立 venv），不会污染系统 Python；装完生成 `phonepad` 命令：
+
+```bash
+phonepad            # 启动，终端打印二维码和地址
+phonepad --port 9000
+```
+
+- 系统没有 `python3` 或 `python3-venv` 时会自动 `sudo apt-get install` 补齐，可能需要输入 sudo 密码。
+- 重新运行同一句命令即可升级；卸载：`rm -rf ~/.local/share/phonepad ~/.local/bin/phonepad`。
+- 需要 **Raspberry Pi OS Desktop（有图形界面）**，Lite 无桌面版没有图形光标可控制。
+- 树莓派 OS Bookworm 默认是 Wayland，而 pynput 只支持 X11：执行 `sudo raspi-config` → `Advanced Options` → `Wayland` → `X11`，重启并在登录界面选择 X11 会话。
+- 想用手机发中文（剪贴板粘贴）需要装 `xclip`：`sudo apt install xclip`。
+- 64 位 Ubuntu 22.04+ / Debian 12+ 也可以直接从 [Releases](https://github.com/AI-ZH/phonepad/releases) 下载单文件 `phonepad-linux-x64`：
+  `chmod +x phonepad-linux-x64 && ./phonepad-linux-x64`。
 
 启动后终端会打印二维码和地址，例如 `http://192.168.1.8:8765/?k=ab12`：
 
@@ -90,11 +133,11 @@ Windows 也可以直接双击 `start.bat`。
 ## 平台说明
 
 - **Windows**：首次启动 Windows 防火墙会弹窗，勾选「专用网络」并允许；如果当时点了取消，到
-  「Windows 安全中心 → 防火墙和网络保护 → 允许应用通过防火墙」里把 `python.exe` 勾上即可。
+  「Windows 安全中心 → 防火墙和网络保护 → 允许应用通过防火墙」里把 `python.exe`（用 exe 版则是 `PhonePad.exe`）勾上即可。
   高分屏已按物理像素换算坐标。
-- **macOS**：需要在「系统设置 → 隐私与安全性 → 辅助功能」里勾选运行它的终端（或 Python）；
+- **macOS**：需要在「系统设置 → 隐私与安全性 → 辅助功能」里勾选运行它的终端（或 Python / PhonePad）；
   首次发送中文时系统会请求控制剪贴板的权限，允许即可。命令用 `python3`。
-- **Linux**：需要 X11 会话（Wayland 下 pynput 可能只在部分窗口生效，可先 `--dry-run` 验证）；
+- **Linux / 树莓派**：需要 X11 会话（Wayland 下 pynput 不生效，树莓派可在 `raspi-config` 切回 X11）；
   发送中文需要 `pyperclip` 的依赖 `xclip`/`xsel`，或者已安装 `python3-tk`。
 - **手机端**：页面需要保持在前台（浏览器安全限制），手机自动熄屏后重新点亮、页面还在就能继续用。
   局域网是 HTTP，浏览器不开放 Wake Lock，无法靠页面阻止熄屏；要锁屏/后台控制只能做原生 App。
@@ -130,10 +173,13 @@ phonepad/
 │   ├── e2e_playwright.py  端到端：真实鼠标注入 + 手机视口 + CDP 触摸事件
 │   └── _click_probe.py    E2E 辅助：接收真实点击的 Tk 探针窗口
 ├── screenshots/           界面截图
+├── scripts/install.sh     树莓派 / Linux 一键安装脚本（独立 venv + phonepad 命令）
 ├── requirements.txt
-├── start.bat              Windows 双击启动
+├── start.bat              Windows 双击启动（自动检查/安装依赖）
 ├── LICENSE                MIT
-└── .github/workflows/tests.yml   CI：3.10 / 3.11 / 3.12 跑单元与协议测试
+└── .github/workflows/
+    ├── tests.yml          CI：3.10 / 3.11 / 3.12 跑单元与协议测试
+    └── release.yml        推送 v* 标签时打包 PhonePad.exe 与 phonepad-linux-x64 并发布 Release
 ```
 
 ## 测试

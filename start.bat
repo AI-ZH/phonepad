@@ -1,12 +1,28 @@
 @echo off
-chcp 65001 >nul
 cd /d "%~dp0"
-echo 正在检查依赖...
-python -m pip install -r requirements.txt --quiet --disable-pip-version-check
-if errorlevel 1 (
-  echo 依赖安装失败，请确认已安装 Python 3.9+ 并联网后重试。
+set "PY="
+where py >nul 2>nul && set "PY=py -3"
+if not defined PY (
+  where python >nul 2>nul && set "PY=python"
+)
+if not defined PY (
+  echo Python not found. Please install Python 3.9+ from https://www.python.org/downloads/
   pause
   exit /b 1
 )
-python phonepad.py %*
+%PY% -c "import aiohttp, pynput, qrcode, pyperclip" >nul 2>nul
+if errorlevel 1 (
+  echo Installing dependencies...
+  %PY% -m pip install -r requirements.txt --disable-pip-version-check
+  if errorlevel 1 (
+    echo Retry with Tsinghua mirror...
+    %PY% -m pip install -r requirements.txt --disable-pip-version-check -i https://pypi.tuna.tsinghua.edu.cn/simple
+  )
+  if errorlevel 1 (
+    echo Dependency installation failed. Check network and retry.
+    pause
+    exit /b 1
+  )
+)
+%PY% phonepad.py %*
 pause
