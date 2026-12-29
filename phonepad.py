@@ -36,7 +36,7 @@ import pairing
 from backends import BaseBackend, DryRunBackend, PynputBackend
 from gestures import GestureConfig, GestureEngine, apply_actions
 
-__version__ = "1.4.0"
+__version__ = "1.4.1"
 
 log = logging.getLogger("phonepad")
 HERE = Path(__file__).resolve().parent
@@ -728,7 +728,7 @@ def _ensure_utf8_stdio() -> None:
 
 UINPUT_HINT = (
     "Wayland 桌面需要 /dev/uinput 写权限。运行一次安装脚本即可自动配置（会要求输入登录密码）：\n"
-    "  curl -fsSL https://cdn.jsdelivr.net/gh/AI-ZH/phonepad@v1.4.0/scripts/install.sh | bash\n"
+    "  curl -fsSL https://cdn.jsdelivr.net/gh/AI-ZH/phonepad@v1.4.1/scripts/install.sh | bash\n"
     "或手动执行下面几条命令后重新登录 / 重启：\n"
     "  sudo modprobe uinput\n"
     "  echo 'KERNEL==\"uinput\", SUBSYSTEM==\"misc\", GROUP=\"input\", MODE=\"0660\"' | sudo tee /etc/udev/rules.d/60-phonepad-uinput.rules\n"

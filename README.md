@@ -114,6 +114,8 @@ phonepad --autostart on  # 开启开机自启（默认关闭）；status 查看�
 
 扫描电脑终端 / 窗口里的二维码（地址里带 `?k=配对码`），打开即连，无需确认。
 配对码保存在本机，重启电脑后二维码里的配对码不变，手机收藏的扫码链接仍然有效。
+如果旧书签/旧二维码里的配对码已经失效（例如从 v1.3 升级上来），v1.4.1 起手机会自动切换到「发起连接」页面，
+点一下并在电脑上按 `Enter` 或 `A` 就能重新连上，不需要重新扫码（旧页面需刷新一次才会加载新逻辑）。
 
 ### 方式 B：手机发起 + 电脑键盘确认
 
@@ -132,6 +134,7 @@ phonepad --autostart on  # 开启开机自启（默认关闭）；status 查看�
 
 - 手动常驻监听：`phonepad --listen`（后台等待手机发起 / 已信任手机自动重连，不打印二维码；`Ctrl+C` 退出）
 - 开启开机自启：手机连接后在设置里打开「电脑开机自动待命」，或终端执行 `phonepad --autostart on`
+  （开关写入的是**下次登录自动启动**；当前窗口请保持运行或最小化，直接关掉窗口会立刻断开手机）
 - 查看状态 / 关闭：`phonepad --autostart status`、`phonepad --autostart off`
   - Linux 写入 `~/.config/phonepad/autostart.sh` 和 `~/.config/autostart/phonepad-listener.desktop`，日志在 `~/.config/phonepad/listen.log`
   - Windows 写入启动文件夹 `PhonePad.vbs`（隐藏窗口启动 `PhonePad.exe --listen --no-qr`）
@@ -239,7 +242,7 @@ phonepad/
 ## 测试
 
 ```bash
-# 单元测试 + 协议集成测试（90 项，不需要图形界面）
+# 单元测试 + 协议集成测试（94 项，不需要图形界面）
 python -m unittest discover -s tests -v
 
 # 端到端（需要一个可用的图形显示和 playwright + chromium）

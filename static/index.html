@@ -441,15 +441,40 @@ input[type=range]::-moz-range-thumb{width:22px; height:22px; border:none; border
   }
 
   // ---------- 连接（方式一：扫码 / 带 k 的旧链接直连） ----------
+  function fetchTimeout(url, ms) {
+    if (!window.AbortController) return fetch(url, { cache: 'no-store' });
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms);
+    return fetch(url, { cache: 'no-store', signal: ctrl.signal }).then(function (res) {
+      clearTimeout(timer);
+      return res;
+    }, function (err) {
+      clearTimeout(timer);
+      throw err;
+    });
+  }
+  // 旧的扫码链接/书签里的配对码失效（例如升级后配对码固定保存、电脑重设过配对码）：
+  // 不清空任何东西，直接切到「发起连接」页面；在电脑上按 Enter / A 即可重新连上。
+  function fallbackToRequest(msg) {
+    clearTimeout(reconnectTimer);
+    online = false;
+    MODE = 'request';
+    TOKEN = '';
+    try {
+      if (window.history && history.replaceState) {
+        history.replaceState(null, '', location.pathname);
+      }
+    } catch (e) {}
+    initRequestMode();
+    csError(msg || '原来的配对码已失效，已切换到「发起连接」：点下方按钮，在电脑上按 Enter 或 A 即可重新连上。');
+  }
   function connectDirect() {
     clearTimeout(reconnectTimer);
     setStatus('warn', '连接中…');
     var checkUrl = 'api/check?k=' + encodeURIComponent(TOKEN) + '&_=' + Date.now();
-    fetch(checkUrl, { cache: 'no-store' }).then(function (res) {
+    fetchTimeout(checkUrl, 4000).then(function (res) {
       if (res.status === 401) {
-        online = false;
-        setStatus('bad', '配对码不正确 · 请重新扫码');
-        scheduleDirectReconnect(4000);
+        fallbackToRequest('原来的配对码已失效（升级后配对码改为固定保存），已自动切换为「发起连接」：点「发起连接」，在电脑上按 Enter 允许或按 A 始终信任即可。');
         return;
       }
       openDirectSocket();
@@ -495,7 +520,7 @@ input[type=range]::-moz-range-thumb{width:22px; height:22px; border:none; border
     updateForgetRow();
     csName.value = lsGet(LS_DEVICE_NAME) || '';
     setStatus('', '未连接');
-    fetch('api/info?_=' + Date.now(), { cache: 'no-store' }).then(function (res) {
+    fetchTimeout('api/info?_=' + Date.now(), 4000).then(function (res) {
       return res.json();
     }).then(function (info) {
       if (!info || info.app !== 'phonepad') throw new Error('not phonepad');
@@ -513,7 +538,7 @@ input[type=range]::-moz-range-thumb{width:22px; height:22px; border:none; border
       }
     }).catch(function () {
       csDevice.textContent = '未找到电脑';
-      csError('连不上这台电脑。请确认电脑上的 PhonePad 正在运行，且手机和电脑在同一个 Wi-Fi，然后刷新页面重试。');
+      csError('连不上这台电脑。请确认电脑上的 PhonePad 正在运行且手机和电脑在同一个 Wi-Fi；如果电脑重启过导致地址变化，请重新扫描电脑上最新弹出的二维码。');
       setStatus('bad', '连不上电脑');
     });
   }
@@ -631,6 +656,7 @@ input[type=range]::-moz-range-thumb{width:22px; height:22px; border:none; border
     if (m.type === 'welcome') {
       if (sock) { sock._final = true; sock._connected = true; sock._pending = false; }
       trustedRetry = 0;
+      online = true;
       stopRequestTimers();
       deviceName = m.device || '电脑';
       if (m.device_id) lsSet(LS_DEVICE_ID, m.device_id);

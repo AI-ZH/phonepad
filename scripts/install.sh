@@ -2,7 +2,7 @@
 # PhonePad 一键安装脚本（树莓派 / Linux 桌面）
 #
 # 用法：
-#   curl -fsSL https://cdn.jsdelivr.net/gh/AI-ZH/phonepad@v1.4.0/scripts/install.sh | bash
+#   curl -fsSL https://cdn.jsdelivr.net/gh/AI-ZH/phonepad@v1.4.1/scripts/install.sh | bash
 # 或 GitHub 源：
 #   curl -fsSL https://raw.githubusercontent.com/AI-ZH/phonepad/main/scripts/install.sh | bash
 #
