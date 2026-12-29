@@ -128,6 +128,55 @@ input[type=range]::-moz-range-thumb{width:22px; height:22px; border:none; border
 .set-foot{display:flex; align-items:center; justify-content:space-between; gap:10px; padding-top:10px; border-top:1px solid var(--line);
   font-size:12px; color:var(--muted);}
 .set-foot span{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.set-note{font-size:11.5px; line-height:1.65; color:var(--muted); padding:0 2px 10px;}
+.set-note.hidden{display:none;}
+
+/* ---------------- 连接电脑页（手机发起 + 电脑按 Enter 确认） ---------------- */
+.hidden{display:none !important;}
+.connect-screen{position:fixed; inset:0; z-index:80; overflow-y:auto; overscroll-behavior:contain;
+  display:flex; align-items:center; justify-content:center;
+  padding:calc(var(--safe-t) + 20px) 20px calc(var(--safe-b) + 20px);
+  background:radial-gradient(110% 60% at 50% 0%, #162035 0%, #0a0d13 62%);}
+.cs-inner{width:100%; max-width:390px; margin:auto; display:flex; flex-direction:column; align-items:center; text-align:center;}
+.cs-brand{display:flex; align-items:center; gap:8px; font-size:17px; font-weight:700; letter-spacing:.5px; margin-bottom:26px;}
+.cs-icon{width:92px; height:92px; border-radius:28px; display:grid; place-items:center; margin-bottom:18px;
+  background:linear-gradient(160deg, rgba(77,159,255,.26), rgba(124,92,255,.12));
+  border:1px solid rgba(120,170,255,.35); box-shadow:0 16px 40px rgba(30,80,180,.28), inset 0 1px 0 rgba(255,255,255,.16);}
+.cs-icon svg{width:46px; height:46px; color:#cfe2ff;}
+.cs-title{font-size:23px; font-weight:700; letter-spacing:.5px; margin:0 0 8px;}
+.cs-device{display:inline-flex; align-items:center; gap:7px; max-width:100%; font-size:13px; color:#c8d8f0;
+  padding:7px 14px; border-radius:999px; background:rgba(77,159,255,.12); border:1px solid rgba(105,165,255,.28);
+  margin-bottom:22px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.cs-device i{flex:none; width:7px; height:7px; border-radius:50%; background:var(--good); box-shadow:0 0 8px var(--good);}
+.cs-form{width:100%; display:flex; flex-direction:column; align-items:stretch;}
+.cs-label{text-align:left; font-size:12px; color:var(--muted); margin:0 2px 7px;}
+.cs-input{height:50px; border-radius:14px; padding:0 16px; font-size:16px; color:var(--text); outline:none;
+  background:rgba(255,255,255,.06); border:1px solid var(--line2); margin-bottom:14px;
+  -webkit-user-select:text; user-select:text;}
+.cs-input:focus{border-color:rgba(105,165,255,.7); box-shadow:0 0 0 3px rgba(77,159,255,.16);}
+.cs-input::placeholder{color:#657086;}
+.cs-btn{height:52px; border-radius:15px; font-size:16px; font-weight:700; letter-spacing:.6px; color:#fff;
+  border:none; touch-action:manipulation; transition:transform .06s, filter .12s;}
+.cs-btn.primary{background:linear-gradient(135deg, var(--accent), var(--accent2));
+  box-shadow:0 10px 26px rgba(60,110,240,.35);}
+.cs-btn.ghost{background:rgba(255,255,255,.06); border:1px solid var(--line2); color:#cfd8e7; font-weight:600; font-size:14px; height:44px;}
+.cs-btn:active{transform:translateY(1px); filter:brightness(1.1);}
+.cs-btn:disabled{opacity:.6;}
+.cs-tip{font-size:12.5px; line-height:1.9; color:var(--muted); margin-top:14px;}
+.cs-tip kbd{font:inherit; font-size:11.5px; color:#d5e3fb; padding:1px 7px; border-radius:6px;
+  background:rgba(255,255,255,.08); border:1px solid var(--line);}
+.cs-pending{width:100%; display:flex; flex-direction:column; align-items:center;}
+.cs-wait{display:flex; align-items:center; font-size:15px; color:#dce7f7; font-weight:600;}
+.spinner{width:15px; height:15px; margin-right:8px; border-radius:50%; border:2px solid rgba(255,255,255,.18);
+  border-top-color:var(--accent); display:inline-block; animation:spin .8s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+.cs-codebox{display:flex; align-items:center; gap:12px; padding:11px 20px; border-radius:15px; margin:16px 0 4px;
+  background:rgba(77,159,255,.11); border:1px solid rgba(105,165,255,.32);}
+.cs-codebox span{font-size:12px; color:var(--muted);}
+.cs-codebox b{font-size:30px; letter-spacing:5px; color:#fff; font-variant-numeric:tabular-nums;}
+.cs-msg{width:100%; font-size:13px; line-height:1.7; color:#ffc4ca; background:rgba(255,93,108,.1);
+  border:1px solid rgba(255,93,108,.28); border-radius:12px; padding:10px 13px; margin-top:14px; text-align:left;}
+.cs-foot{font-size:11.5px; color:#667187; margin-top:24px; line-height:1.7;}
 </style>
 </head>
 <body>
@@ -209,6 +258,16 @@ input[type=range]::-moz-range-thumb{width:22px; height:22px; border:none; border
       <label for="vibrate">震动反馈</label>
       <input id="vibrate" type="checkbox" class="switch" checked>
     </div>
+    <div class="set-row inline" id="autostartRow" style="display:none">
+      <label for="autostart">电脑开机自动待命</label>
+      <input id="autostart" type="checkbox" class="switch">
+    </div>
+    <div class="set-note hidden" id="autostartNote"></div>
+    <div class="set-row inline" id="forgetRow" style="display:none">
+      <label>已信任此电脑（免确认连接）</label>
+      <button id="btnForget" class="chip" type="button">忘记授权</button>
+    </div>
+    <div class="set-note hidden" id="forgetNote"></div>
     <div class="set-foot">
       <span id="deviceInfo">未连接</span>
       <button id="btnReset" class="chip" type="button">恢复默认</button>
@@ -226,6 +285,34 @@ input[type=range]::-moz-range-thumb{width:22px; height:22px; border:none; border
 
 </div>
 
+<div id="connectScreen" class="connect-screen hidden" aria-label="连接电脑">
+  <div class="cs-inner">
+    <div class="cs-brand"><span class="logo"></span>PhonePad</div>
+    <div class="cs-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M10.5 5.2h3"/><path d="M3 9.5h1.5M2.2 12h2.3M3 14.5h1.5"/><path d="M19.5 9.5H21M19.7 12h2.3M19.5 14.5H21"/></svg>
+    </div>
+    <h1 class="cs-title" id="csTitle">连接到电脑</h1>
+    <div class="cs-device"><i></i><span id="csDevice">正在查找电脑…</span></div>
+
+    <div class="cs-form" id="csForm">
+      <label class="cs-label" for="csName">这台手机的名字（会显示在电脑提示上）</label>
+      <input id="csName" class="cs-input" type="text" maxlength="24" placeholder="例如：小明的手机" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="csGo" class="cs-btn primary" type="button">发起连接</button>
+      <div class="cs-tip">点「发起连接」后，在电脑键盘上按 <kbd>Enter</kbd> 允许<br>按 <kbd>A</kbd> 始终信任，下次自动连接</div>
+    </div>
+
+    <div class="cs-pending hidden" id="csPending">
+      <div class="cs-wait"><span class="spinner"></span>等待电脑确认…</div>
+      <div class="cs-codebox"><span>核对码</span><b id="csCode">--</b></div>
+      <div class="cs-tip">请在电脑键盘上按 <kbd>Enter</kbd> 允许连接<br><span id="csCount">等待电脑响应…</span></div>
+      <button id="csCancel" class="cs-btn ghost" type="button" style="margin-top:16px;width:100%">取消</button>
+    </div>
+
+    <div id="csMsg" class="cs-msg hidden"></div>
+    <div class="cs-foot">首次连接需要电脑键盘确认；手机和电脑请连同一个 Wi-Fi</div>
+  </div>
+</div>
+
 <script>
 (function () {
   'use strict';
@@ -234,13 +321,20 @@ input[type=range]::-moz-range-thumb{width:22px; height:22px; border:none; border
   var statusEl = $('#status'), statusText = $('#statusText');
   var pad = $('#pad'), hint = $('#hint'), kbPanel = $('#kbPanel'), settingsPanel = $('#settingsPanel');
   var textInput = $('#textInput');
+  var connectScreen = $('#connectScreen'), csDevice = $('#csDevice'), csForm = $('#csForm'),
+      csPending = $('#csPending'), csName = $('#csName'), csCode = $('#csCode'), csCount = $('#csCount'),
+      csMsg = $('#csMsg'), csGo = $('#csGo'), csCancel = $('#csCancel');
   var params = new URLSearchParams(location.search);
   var TOKEN = params.get('k') || '';
+  var MODE = TOKEN ? 'direct' : 'request';   // direct：扫码/旧链接直连；request：手机发起 + 电脑 Enter 确认
 
   // 手机端本地配置（vibrate 只在本地生效，其余会同步给电脑）
   var cfg = { sensitivity: 1, scroll_sensitivity: 1, invert_scroll: false, vibrate: true };
-  var ws = null, online = false, retry = 0, pingTimer = null, reconnectTimer = null;
-  var deviceName = '', latency = 0, wakeLock = null;
+  var ws = null, online = false, retry = 0, pingTimer = null, reconnectTimer = null, wakeLock = null;
+  var deviceName = '', latency = 0;
+  var wsRole = '';                       // 当前请求模式下连接的用途：trusted / request
+  var pendingDeadline = 0, countdownTimer = null, trustedRetry = 0, autoRetryTimer = null;
+  var LS_DEVICE_ID = 'phonepad.device_id', LS_DEVICE_NAME = 'phonepad.device_name', LS_TRUST = 'phonepad.trust';
 
   // ---------- 视口高度（软键盘弹出时收缩布局） ----------
   function fitViewport() {
@@ -269,8 +363,85 @@ input[type=range]::-moz-range-thumb{width:22px; height:22px; border:none; border
     return false;
   }
 
-  // ---------- 连接 ----------
-  function connect() {
+  // ---------- 连接（公共） ----------
+  function wsUrl(query) {
+    var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    return proto + location.host + '/ws?' + query;
+  }
+  function closeSocket() {
+    clearTimeout(reconnectTimer);
+    clearTimeout(autoRetryTimer);
+    if (ws) {
+      var old = ws; ws = null;
+      old.onopen = old.onmessage = old.onclose = old.onerror = null;
+      try { old.close(); } catch (e) {}
+    }
+    online = false; stopPing(); cancelAll();
+  }
+  function stopPing() { if (pingTimer) { clearInterval(pingTimer); pingTimer = null; } }
+  function startPing() {
+    stopPing();
+    pingTimer = setInterval(function () { send({ type: 'ping', t: performance.now() }); }, 2500);
+  }
+  function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+  function ensureDeviceId() {
+    var id = lsGet(LS_DEVICE_ID);
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
+      var raw = '';
+      try { raw = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ''; } catch (e) {}
+      if (!raw) raw = 'dev' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+      id = raw.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48);
+      lsSet(LS_DEVICE_ID, id);
+    }
+    return id;
+  }
+  function getTrust() {
+    try {
+      var t = JSON.parse(lsGet(LS_TRUST) || 'null');
+      if (t && t.host === location.host && t.device_token) return t;
+    } catch (e) {}
+    return null;
+  }
+  function saveTrust(t) {
+    try { localStorage.setItem(LS_TRUST, JSON.stringify(t)); } catch (e) {}
+    updateForgetRow();
+  }
+  function clearTrust() { lsDel(LS_TRUST); updateForgetRow(); }
+  function updateForgetRow() {
+    var row = $('#forgetRow');
+    if (row) row.style.display = (MODE === 'request' && getTrust()) ? 'flex' : 'none';
+  }
+  function showConnectScreen(show) {
+    connectScreen.classList.toggle('hidden', !show);
+  }
+  function csShowPending(show) {
+    csForm.classList.toggle('hidden', show);
+    csPending.classList.toggle('hidden', !show);
+  }
+  function csHideMsg() { csMsg.classList.add('hidden'); csMsg.textContent = ''; }
+  function csError(text) {
+    csHideMsg();
+    csMsg.textContent = text;
+    csMsg.classList.remove('hidden');
+  }
+  function stopCountdown() {
+    if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+  }
+  function stopRequestTimers() { stopCountdown(); }
+  function startCountdown() {
+    stopCountdown();
+    function tick() {
+      var left = Math.max(0, Math.ceil((pendingDeadline - Date.now()) / 1000));
+      csCount.textContent = left > 0 ? (left + ' 秒后自动失效') : '已超时';
+    }
+    tick();
+    countdownTimer = setInterval(tick, 250);
+  }
+
+  // ---------- 连接（方式一：扫码 / 带 k 的旧链接直连） ----------
+  function connectDirect() {
     clearTimeout(reconnectTimer);
     setStatus('warn', '连接中…');
     var checkUrl = 'api/check?k=' + encodeURIComponent(TOKEN) + '&_=' + Date.now();
@@ -278,60 +449,309 @@ input[type=range]::-moz-range-thumb{width:22px; height:22px; border:none; border
       if (res.status === 401) {
         online = false;
         setStatus('bad', '配对码不正确 · 请重新扫码');
-        scheduleReconnect(4000);
+        scheduleDirectReconnect(4000);
         return;
       }
-      openSocket();
+      openDirectSocket();
     }).catch(function () {
       online = false;
       setStatus('bad', '连不上电脑 · 检查 Wi-Fi 后点此重试');
-      scheduleReconnect();
+      scheduleDirectReconnect();
     });
   }
-  function openSocket() {
-    var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
-    var url = proto + location.host + '/ws?k=' + encodeURIComponent(TOKEN);
-    try { ws = new WebSocket(url); } catch (e) { scheduleReconnect(); return; }
-    ws.onopen = function () {
+  function openDirectSocket() {
+    var sock;
+    try { sock = new WebSocket(wsUrl('k=' + encodeURIComponent(TOKEN))); } catch (e) { scheduleDirectReconnect(); return; }
+    ws = sock;
+    sock._purpose = 'direct';
+    sock.onopen = function () {
+      if (ws !== sock) return;
       retry = 0; online = true;
       startPing();
     };
-    ws.onmessage = function (ev) {
+    sock.onmessage = function (ev) {
       var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-      handleMessage(m);
+      handleMessage(m, sock);
     };
-    ws.onclose = function () {
-      online = false; stopPing(); cancelAll();
+    sock.onclose = function () {
+      if (ws !== sock) return;
+      ws = null; online = false; stopPing(); cancelAll();
       setStatus('bad', '已断开 · 正在重连');
-      scheduleReconnect();
+      scheduleDirectReconnect();
     };
-    ws.onerror = function () {};
+    sock.onerror = function () {};
   }
-  function scheduleReconnect(forceDelay) {
+  function scheduleDirectReconnect(forceDelay) {
     clearTimeout(reconnectTimer);
     var delay = forceDelay || Math.min(800 * Math.pow(1.6, retry++), 4000);
-    reconnectTimer = setTimeout(connect, delay);
+    reconnectTimer = setTimeout(connectDirect, delay);
   }
-  function handleMessage(m) {
+
+  // ---------- 连接（方式二：手机发起 + 电脑键盘 Enter 确认） ----------
+  function initRequestMode() {
+    showConnectScreen(true);
+    csShowPending(false);
+    csHideMsg();
+    updateForgetRow();
+    csName.value = lsGet(LS_DEVICE_NAME) || '';
+    setStatus('', '未连接');
+    fetch('api/info?_=' + Date.now(), { cache: 'no-store' }).then(function (res) {
+      return res.json();
+    }).then(function (info) {
+      if (!info || info.app !== 'phonepad') throw new Error('not phonepad');
+      csDevice.textContent = (info.name || '电脑') + ' · 等待连接';
+      if (info.token_required === false) {
+        // 电脑用 --no-token 关闭了配对码：按原来的方式直连
+        MODE = 'direct';
+        showConnectScreen(false);
+        connectDirect();
+        return;
+      }
+      var tr = getTrust();
+      if (tr) {
+        openRequestSocket('trusted', tr, false);
+      }
+    }).catch(function () {
+      csDevice.textContent = '未找到电脑';
+      csError('连不上这台电脑。请确认电脑上的 PhonePad 正在运行，且手机和电脑在同一个 Wi-Fi，然后刷新页面重试。');
+      setStatus('bad', '连不上电脑');
+    });
+  }
+
+  function requestTrustedReconnect() {
+    clearTimeout(autoRetryTimer);
+    var delay = Math.min(800 * Math.pow(1.6, trustedRetry++), 5000);
+    autoRetryTimer = setTimeout(function () {
+      if (MODE !== 'request' || online) return;
+      var tr = getTrust();
+      if (!tr) {
+        showConnectScreen(true);
+        csShowPending(false);
+        csError('本机授权已失效，请重新点「发起连接」并在电脑上按 Enter 确认');
+        return;
+      }
+      openRequestSocket('trusted', tr, true);
+    }, delay);
+  }
+
+  function openRequestSocket(role, trust, silentReconnect) {
+    closeSocket();
+    stopRequestTimers();
+    wsRole = role;
+    var id = ensureDeviceId();
+    var query;
+    if (role === 'trusted') {
+      query = 'device_id=' + encodeURIComponent(trust.device_id || id) +
+              '&device_token=' + encodeURIComponent(trust.device_token);
+    } else {
+      var nm = (csName.value || '').trim() || '我的手机';
+      lsSet(LS_DEVICE_NAME, nm);
+      query = 'request=1&device_id=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
+    }
+    csHideMsg();
+    if (role === 'trusted') {
+      if (!silentReconnect) {
+        showConnectScreen(true);
+        csShowPending(true);
+        csCode.textContent = '--';
+        csCount.textContent = '正在自动连接…';
+      }
+      setStatus('warn', '正在自动连接…');
+    } else {
+      showConnectScreen(true);
+      csShowPending(true);
+      csCode.textContent = '--';
+      csCount.textContent = '等待电脑响应…';
+      setStatus('warn', '正在发起连接…');
+    }
+
+    var sock;
+    try { sock = new WebSocket(wsUrl(query)); } catch (e) {
+      if (role === 'trusted' && silentReconnect) { requestTrustedReconnect(); }
+      else { requestFailed('无法创建连接，请重试'); }
+      return;
+    }
+    ws = sock;
+    wsRole = role;
+    sock._purpose = role;
+    sock._final = false;
+    sock._pending = false;
+    sock._connected = false;
+    sock._silent = !!silentReconnect;
+    sock.onopen = function () {};
+    sock.onmessage = function (ev) {
+      if (ws !== sock) return;
+      var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      handleMessage(m, sock);
+    };
+    sock.onclose = function () {
+      if (ws !== sock) return;
+      ws = null; online = false; stopPing(); cancelAll();
+      var wasConnected = sock._connected;
+      if (wasConnected) {
+        if (sock._purpose === 'trusted' && getTrust()) {
+          setStatus('bad', '已断开 · 正在重连');
+          requestTrustedReconnect();
+        } else {
+          setStatus('bad', '已断开');
+          stopRequestTimers();
+          showConnectScreen(true);
+          csShowPending(false);
+          csError('连接已断开，请重新点「发起连接」，并在电脑上按 Enter 允许');
+        }
+        return;
+      }
+      if (sock._final) return;   // rejected / auth_failed 已单独处理
+      if (sock._purpose === 'trusted') {
+        if (sock._silent) {
+          setStatus('bad', '已断开 · 正在重连');
+          requestTrustedReconnect();
+        } else {
+          stopRequestTimers();
+          csShowPending(false);
+          csError('自动连接失败。请确认电脑已开机并运行 PhonePad、且和手机在同一个 Wi-Fi，然后点「发起连接」');
+          setStatus('bad', '未连接');
+        }
+      } else {
+        requestFailed('连不上电脑，请检查 Wi-Fi 或电脑上的 PhonePad 是否已启动');
+      }
+    };
+    sock.onerror = function () {};
+  }
+
+  function requestFailed(text) {
+    stopRequestTimers();
+    showConnectScreen(true);
+    csShowPending(false);
+    csError(text);
+    setStatus('bad', '未连接');
+  }
+
+  function handleMessage(m, sock) {
     if (m.type === 'welcome') {
+      if (sock) { sock._final = true; sock._connected = true; sock._pending = false; }
+      trustedRetry = 0;
+      stopRequestTimers();
       deviceName = m.device || '电脑';
+      if (m.device_id) lsSet(LS_DEVICE_ID, m.device_id);
+      if (m.device_token) {
+        saveTrust({ host: location.host, device_id: m.device_id || ensureDeviceId(), device_token: m.device_token });
+      }
       $('#deviceInfo').textContent = '已连接：' + deviceName;
+      updateForgetRow();
       if (m.config) applyConfig(m.config);
+      showConnectScreen(false);
+      if (sock && sock._purpose === 'direct') {
+        if (!pingTimer) startPing();
+      } else if (sock && sock._purpose === 'trusted') {
+        wsRole = 'trusted';
+        if (!pingTimer) startPing();
+      } else {
+        wsRole = 'request';
+        if (!pingTimer) startPing();
+      }
       updateOnlineStatus();
+      send({ type: 'autostart_get' });
+    } else if (m.type === 'pending') {
+      if (sock) { sock._pending = true; }
+      showConnectScreen(true);
+      csShowPending(true);
+      csCode.textContent = m.code || '--';
+      pendingDeadline = Date.now() + (Number(m.timeout) || 30) * 1000;
+      startCountdown();
+      setStatus('warn', '等待电脑按 Enter 确认');
+      buzz(14);
+    } else if (m.type === 'rejected') {
+      if (sock) { sock._final = true; sock._pending = false; }
+      stopRequestTimers();
+      if (sock && sock._purpose === 'trusted') {
+        // 旧授权失效，自动改为发起一次新请求（电脑上按 Enter 即可）
+        clearTrust();
+        openRequestSocket('request', null, false);
+        return;
+      }
+      try { sock && sock.close(); } catch (e) {}
+      var reasons = {
+        busy: '电脑上已有另一个连接请求在等待确认，请稍后再试',
+        timeout: '电脑端没有在限定时间内确认（超时），请重新发起',
+        rejected: '电脑端按了 Esc 拒绝连接'
+      };
+      requestFailed(reasons[m.reason] || '电脑端未允许连接，请重试');
+    } else if (m.type === 'auth_failed') {
+      if (sock) { sock._final = true; sock._pending = false; }
+      clearTrust();
+      try { sock && sock.close(); } catch (e) {}
+      if (MODE === 'request' && sock && sock._purpose === 'trusted') {
+        // 本机保存的信任失效（比如电脑清理过信任记录）：自动改为发起新请求
+        openRequestSocket('request', null, false);
+      } else {
+        requestFailed('需要重新连接，请点「发起连接」');
+      }
     } else if (m.type === 'pong') {
       latency = Math.max(0, Math.round(performance.now() - (m.t || 0)));
       updateOnlineStatus();
     } else if (m.type === 'gesture') {
       var map = { left: 8, right: 8, middle: 8, drag: 14, drop: 8 };
       buzz(map[m.name] || 6);
+    } else if (m.type === 'autostart') {
+      var row = $('#autostartRow'), sw = $('#autostart'), note = $('#autostartNote');
+      sw.disabled = false;
+      if (m.supported) {
+        row.style.display = 'flex';
+        sw.checked = !!m.enabled;
+      } else {
+        row.style.display = 'none';
+      }
+      if (m.message) {
+        note.textContent = String(m.message).split('\n')[0];
+        note.classList.remove('hidden');
+      } else if (m.detail) {
+        note.textContent = m.detail;
+        note.classList.remove('hidden');
+      }
     }
   }
-  function startPing() {
-    stopPing();
-    pingTimer = setInterval(function () { send({ type: 'ping', t: performance.now() }); }, 2500);
-  }
-  function stopPing() { if (pingTimer) { clearInterval(pingTimer); pingTimer = null; } }
-  statusEl.addEventListener('click', function () { retry = 0; connect(); });
+
+  // 连接页按钮
+  csGo.addEventListener('click', function () {
+    if (MODE !== 'request') return;
+    csHideMsg();
+    var tr = getTrust();
+    if (tr) openRequestSocket('trusted', tr, false);
+    else openRequestSocket('request', null, false);
+  });
+  csCancel.addEventListener('click', function () {
+    closeSocket();
+    stopRequestTimers();
+    csShowPending(false);
+    csHideMsg();
+    setStatus('', '未连接');
+  });
+  csName.addEventListener('change', function () {
+    lsSet(LS_DEVICE_NAME, (this.value || '').trim());
+  });
+  $('#autostart').addEventListener('change', function () {
+    var want = this.checked;
+    var note = $('#autostartNote');
+    note.textContent = '正在设置…';
+    note.classList.remove('hidden');
+    this.disabled = true;
+    send({ type: 'autostart_set', enabled: want });
+  });
+  $('#btnForget').addEventListener('click', function () {
+    clearTrust();
+    var note = $('#forgetNote');
+    note.textContent = '已忘记本机授权，下次连接需要在电脑上按 Enter 确认';
+    note.classList.remove('hidden');
+  });
+
+  statusEl.addEventListener('click', function () {
+    if (MODE === 'direct') { retry = 0; connectDirect(); return; }
+    if (online) return;
+    var tr = getTrust();
+    if (tr) openRequestSocket('trusted', tr, false);
+    else { showConnectScreen(true); csShowPending(false); csHideMsg(); }
+  });
 
   // ---------- 配置 ----------
   var cfgTimer = null;
@@ -514,10 +934,13 @@ input[type=range]::-moz-range-thumb{width:22px; height:22px; border:none; border
   });
 
   // ---------- 启动 ----------
+  updateForgetRow();
   if (!('WebSocket' in window)) {
     setStatus('bad', '浏览器不支持 WebSocket');
+  } else if (MODE === 'direct') {
+    connectDirect();
   } else {
-    connect();
+    initRequestMode();
   }
 })();
 </script>

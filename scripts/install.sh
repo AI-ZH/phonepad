@@ -2,7 +2,7 @@
 # PhonePad 一键安装脚本（树莓派 / Linux 桌面）
 #
 # 用法：
-#   curl -fsSL https://cdn.jsdelivr.net/gh/AI-ZH/phonepad@v1.3.0/scripts/install.sh | bash
+#   curl -fsSL https://cdn.jsdelivr.net/gh/AI-ZH/phonepad@v1.4.0/scripts/install.sh | bash
 # 或 GitHub 源：
 #   curl -fsSL https://raw.githubusercontent.com/AI-ZH/phonepad/main/scripts/install.sh | bash
 #
@@ -30,7 +30,7 @@ CDN="${PHONEPAD_CDN:-https://cdn.jsdelivr.net/gh/$REPO@$REF}"
 BIN_DIR="${PHONEPAD_BIN_DIR:-$HOME/.local/bin}"
 BIN="$BIN_DIR/phonepad"
 ARCH="$(uname -m)"
-FILES=(phonepad.py gestures.py backends.py requirements.txt static/index.html)
+FILES=(phonepad.py pairing.py autostart.py gestures.py backends.py requirements.txt static/index.html)
 
 # ---------- 需要 root 权限时用 sudo ----------
 run_root() {
@@ -234,7 +234,7 @@ if [ -n "$DESKTOP_DIR" ] && [ -d "$DESKTOP_DIR" ]; then
 "$VENV_DIR/bin/python" "$APP_DIR/phonepad.py" "\$@"
 rc=\$?
 echo
-echo "PhonePad 已停止（退出码 \$rc）。按回车关闭此窗口。"
+echo "PhonePad 已退出（退出码 \$rc）。按回车关闭此窗口。"
 read -r _
 EOF
   chmod +x "$LAUNCHER"
@@ -273,4 +273,7 @@ if ! command -v xclip >/dev/null 2>&1 && ! command -v xsel >/dev/null 2>&1 && ! 
   echo "      sudo apt install wl-clipboard xclip"
 fi
 echo "启动： phonepad        （加 --dry-run 可只打印动作不控制鼠标）"
+echo "常驻监听（开机自启）：默认关闭。可在手机 App 设置里打开「电脑开机自动待命」，"
+echo "                        或终端运行 phonepad --autostart on|off|status。"
+echo "连接方式：双击桌面图标可看二维码（扫码直连）；手机打开 http://<电脑IP>:8765/ 点「发起连接」，电脑按 Enter 允许。"
 echo "注意：需要在有图形桌面的系统上运行（Raspberry Pi OS Desktop，不支持 Lite 无桌面版）。"

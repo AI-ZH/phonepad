@@ -220,6 +220,128 @@ def _restore_tk_clipboard(root, pasted, old):
             pass
 
 
+# ------------------------------------------------------------------ Windows Unicode 注入 / Linux 输入法状态
+WIN_VK_RETURN = 0x0D
+WIN_VK_TAB = 0x09
+WIN_KEYEVENTF_KEYUP = 0x0002
+WIN_KEYEVENTF_UNICODE = 0x0004
+WIN_INPUT_KEYBOARD = 1
+
+
+def _win_unicode_events(text):
+    """把文本转换成 Windows SendInput 键盘事件 (wVk, wScan, dwFlags) 列表。
+
+    普通字符使用 KEYEVENTF_UNICODE 直接提交最终 Unicode 字符，不交给中文输入法组词。
+    包含 BMP 之外的字符（如多数 emoji）时返回 None，由剪贴板粘贴处理更稳妥。
+    """
+    if any(ord(ch) > 0xFFFF for ch in text):
+        return None
+    norm = text.replace("\r\n", "\n").replace("\r", "\n")
+    events = []
+    for ch in norm:
+        if ch == "\n":
+            events.append((WIN_VK_RETURN, 0x1C, 0))
+            events.append((WIN_VK_RETURN, 0x1C, WIN_KEYEVENTF_KEYUP))
+        elif ch == "\t":
+            events.append((WIN_VK_TAB, 0x0F, 0))
+            events.append((WIN_VK_TAB, 0x0F, WIN_KEYEVENTF_KEYUP))
+        else:
+            code = ord(ch)
+            events.append((0, code, WIN_KEYEVENTF_UNICODE))
+            events.append((0, code, WIN_KEYEVENTF_UNICODE | WIN_KEYEVENTF_KEYUP))
+    return events
+
+
+def _win_send_unicode(text):
+    """Windows：用 SendInput(KEYEVENTF_UNICODE) 直接注入 Unicode 字符，返回实际注入的事件数。
+
+    绕开中文输入法组词与键盘布局；非 Windows、含非 BMP 字符或 API 不可用时返回 None。
+    """
+    if sys.platform != "win32":
+        return None
+    events = _win_unicode_events(text)
+    if events is None:
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        ULONG_PTR = ctypes.c_size_t
+
+        class KEYBDINPUT(ctypes.Structure):
+            _fields_ = [
+                ("wVk", wintypes.WORD), ("wScan", wintypes.WORD),
+                ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
+                ("dwExtraInfo", ULONG_PTR),
+            ]
+
+        class MOUSEINPUT(ctypes.Structure):
+            _fields_ = [
+                ("dx", wintypes.LONG), ("dy", wintypes.LONG),
+                ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR),
+            ]
+
+        class HARDWAREINPUT(ctypes.Structure):
+            _fields_ = [
+                ("uMsg", wintypes.DWORD), ("wParamL", wintypes.WORD),
+                ("wParamH", wintypes.WORD),
+            ]
+
+        class _INPUTUNION(ctypes.Union):
+            _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT), ("hi", HARDWAREINPUT)]
+
+        class INPUT(ctypes.Structure):
+            _fields_ = [("type", wintypes.DWORD), ("u", _INPUTUNION)]
+
+        user32 = ctypes.windll.user32
+        user32.SendInput.argtypes = (wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int)
+        user32.SendInput.restype = wintypes.UINT
+        total = 0
+        for start in range(0, len(events), 1000):  # Windows 单次 SendInput 有上限，分批提交
+            batch = events[start:start + 1000]
+            arr = (INPUT * len(batch))()
+            for i, (vk, scan, flags) in enumerate(batch):
+                arr[i].type = WIN_INPUT_KEYBOARD
+                arr[i].u.ki.wVk = vk
+                arr[i].u.ki.wScan = scan
+                arr[i].u.ki.dwFlags = flags
+                arr[i].u.ki.time = 0
+                arr[i].u.ki.dwExtraInfo = 0
+            sent = int(user32.SendInput(len(batch), arr, ctypes.sizeof(INPUT)))
+            total += max(0, min(sent, len(batch)))
+            if sent < len(batch):
+                break
+        return total
+    except Exception as exc:
+        log.debug("Windows Unicode 注入失败: %s", exc)
+        return None
+
+
+def _linux_ime_active():
+    """Linux 桌面当前输入法是否处于组词状态（fcitx 状态 2 / ibus 非 xkb 引擎）。
+
+    中文输入法激活时，注入的普通字母按键会被输入法截走拼成拼音/汉字，
+    需要改用剪贴板粘贴才能保证和手机输入完全一致。
+    """
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        for cmd in ("fcitx5-remote", "fcitx-remote"):
+            exe = shutil.which(cmd)
+            if exe:
+                res = subprocess.run([exe], capture_output=True, text=True, timeout=0.5)
+                return (res.stdout or "").strip() == "2"
+        exe = shutil.which("ibus")
+        if exe:
+            res = subprocess.run([exe, "engine"], capture_output=True, text=True, timeout=0.5)
+            eng = (res.stdout or "").strip().lower()
+            return bool(eng) and not eng.startswith("xkb")
+    except Exception:
+        return False
+    return False
+
+
 class PynputBackend(BaseBackend):
     """基于 pynput 的真实鼠标 / 键盘注入。"""
 
@@ -290,7 +412,25 @@ class PynputBackend(BaseBackend):
     def type_text(self, text):
         if not text:
             return
+        if sys.platform == "win32":
+            # Windows 中文输入法开启时，逐键输入会被输入法截走组词：
+            # 手机发 hhhhh123 会变成“哈哈哈哈哈”。整段文本走剪贴板粘贴与输入法无关，最稳。
+            if self._paste(text):
+                return
+            # 剪贴板不可用时退回到 Unicode 字符直发（也不经过键盘布局/输入法组词）
+            if _win_send_unicode(text):
+                return
+            self._type_ascii(text)
+            return
         if text.isascii():
+            if sys.platform.startswith("linux") and _linux_ime_active():
+                if self._paste(text):
+                    return
+                log.warning(
+                    "当前中文输入法处于组词状态，直接打字会被输入法转成拼音/汉字。"
+                    "请安装剪贴板工具（Wayland: sudo apt install wl-clipboard；X11: xclip），"
+                    "或把电脑输入法切回英文"
+                )
             self._type_ascii(text)
         elif not self._paste(text):
             # 没有剪贴板可用时退化为逐字符输入（非 ASCII 可能部分失效）
@@ -584,6 +724,14 @@ class UinputBackend(BaseBackend):
         if not text:
             return
         if text.isascii():
+            if _linux_ime_active():
+                if self._paste(text):
+                    return
+                log.warning(
+                    "当前中文输入法处于组词状态，直接打字会被输入法转成拼音/汉字。"
+                    "请安装剪贴板工具（Wayland: sudo apt install wl-clipboard；X11: xclip），"
+                    "或把电脑输入法切回英文"
+                )
             self._type_ascii(text)
         elif not self._paste(text):
             log.warning(
